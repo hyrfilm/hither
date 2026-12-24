@@ -1,0 +1,42 @@
+{
+  "name": "text-vfs-probe",
+  "version": "0.0.0-experiment",
+  "private": true,
+  "description": "Independent experimental synchronous text VFS",
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "docs",
+    "skills",
+    "examples/consumer.ts",
+    "examples/playground"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:types": "tsc -p examples/tsconfig.json",
+    "test:browser": "npm run build && node scripts/browser-test.mjs",
+    "test:consumer": "node scripts/consumer-test.mjs",
+    "check": "npm test && npm run test:types && npm run test:browser && npm run test:consumer",
+    "bench": "npm run build && node bench/run.mjs",
+    "demo": "npm run build && node scripts/serve.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

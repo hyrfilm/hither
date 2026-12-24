@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Text VFS playground</title>
+  <style>
+    :root{font:16px/1.5 system-ui,sans-serif;color:#182a27;background:#f4f5ef;color-scheme:light}*{box-sizing:border-box}body{max-width:1100px;margin:0 auto;padding:32px}h1{font-size:2.5rem;line-height:1.1;margin:.3em 0}h2{font-size:1.1rem}header{margin-bottom:28px}.eyebrow{font-size:.75rem;letter-spacing:.13em;text-transform:uppercase;color:#386b57}.grid{display:grid;grid-template-columns:240px 1fr;gap:24px}section{border:1px solid #cbd4c8;padding:20px;border-radius:12px;background:#fff}label{display:block;font-weight:600;margin:12px 0 6px}input,textarea,select,button{font:inherit}input,textarea,select{width:100%;padding:9px;border:1px solid #aebcaf;border-radius:6px}textarea,pre{font:14px/1.5 ui-monospace,monospace}textarea{min-height:180px;resize:vertical}button{border:1px solid #39634e;background:#255b45;color:white;padding:8px 14px;border-radius:6px;cursor:pointer;margin:8px 6px 0 0}.secondary{background:white;color:#255b45}ul{padding-left:0;list-style:none}li button{border:0;background:transparent;color:#255b45;padding:3px;text-align:left;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5ef;padding:12px;min-height:50px}#status{min-height:24px;color:#245a45}#status[data-error="true"]{color:#a12727}.wide{grid-column:1/-1}.hint{color:#59675e;font-size:.9rem}.dark{background:#1b2926;color:#edf3e8}.dark section{background:#263a32}.dark pre{background:#182c22}.dark .hint,.dark .eyebrow{color:#b4cfbd}.dark li button{color:#b4e8cc}@media(max-width:650px){body{padding:18px}.grid{grid-template-columns:1fr}h1{font-size:2rem}}
+  </style>
+  <script type="importmap">{"imports":{"text-vfs-probe":"/dist/index.js"}}</script>
+</head>
+<body>
+  <header><span class="eyebrow">Independent package experiment</span><h1>A small workspace, saved.</h1><p>Edit text, reveal bundled defaults, and watch committed changes.</p></header>
+  <main class="grid">
+    <section><h2>Files</h2><ul id="files"></ul><p class="hint">Directories exist when they contain visible files.</p><label for="theme">Theme</label><select id="theme"><option>light</option><option>dark</option></select></section>
+    <section><h2>Text editor</h2><label for="path">Absolute file path</label><input id="path" value="/notes/welcome.txt"><label for="editor">Contents</label><textarea id="editor"></textarea><div><button id="load">Load</button><button id="save">Save</button><button id="remove" class="secondary">Remove</button><button id="reset" class="secondary">Reset path</button></div><p id="status" role="status" aria-live="polite"></p><p class="hint">This playground persists in localStorage. Reload to verify. Invalid theme text falls back to light.</p></section>
+    <section class="wide"><h2>File console</h2><label for="command">Command</label><input id="command" value="ls /" aria-describedby="commands"><p class="hint" id="commands">ls / · cat /notes/welcome.txt · write /notes/draft.txt hello · rm /notes/draft.txt · reset /notes</p><button id="run">Run command</button><pre id="output" aria-live="polite"></pre></section>
+    <section class="wide"><h2>Committed changes</h2><pre id="events" aria-live="polite">No changes in this session.</pre><button id="reset-all" class="secondary">Reset workspace</button></section>
+  </main>
+  <script type="module" src="/examples/playground/main.js"></script>
+</body>
+</html>

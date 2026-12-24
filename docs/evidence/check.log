@@ -1,0 +1,167 @@
+
+added 6 packages in 2s
+
+> text-vfs-probe@0.0.0-experiment check
+> npm test && npm run test:types && npm run test:browser && npm run test:consumer
+
+
+> text-vfs-probe@0.0.0-experiment test
+> npm run build && node --test test/*.test.mjs
+
+
+> text-vfs-probe@0.0.0-experiment build
+> tsc -p tsconfig.json
+
+✔ bundles are copied, text only; listing is hierarchical and UTF-16 lexical (3.138014ms)
+✔ path canonicalization, traversal, literal names, and normalized duplicates (1.293067ms)
+✔ root, missing paths, implicit directories, and collision errors (0.696018ms)
+✔ overlay persistence, namespace isolation, tombstones, reset and no-ops (1.001808ms)
+✔ failed durable overwrite: live/reopen unchanged, no event, recovery works (1.312996ms)
+✔ failed durable tombstone: live/reopen unchanged, no event, recovery works (0.382135ms)
+✔ failed durable reset: live/reopen unchanged, no event, recovery works (0.328645ms)
+✔ load failure and stale writers preserve durable state (0.533774ms)
+✔ reset and changed-bundle collisions reject atomically (0.506923ms)
+✔ snapshot validation never repairs or erases corrupt data (0.895939ms)
+✔ watch matching is explicit, segment-aware, atomic and immutable (0.590159ms)
+✔ reentrant notifications are FIFO; recipients captured at commit and unsubscribe cancels queued deliveries (0.336817ms)
+✔ observer errors and error-handler errors cannot make a committed write fail (0.418209ms)
+✔ state-only reset emits when new bundled defaults equal an existing override (0.231378ms)
+✔ long bounded reentrant chains do not recursively grow the JS stack (14.676564ms)
+✔ property: arbitrary text survives normalized writes and reopen without bundle mutation (33.448282ms)
+✔ property: state sequences agree with independent cell oracle, events and reopened trees (87.025201ms)
+✔ property: lexical normalization is idempotent and parent traversal cannot escape root (13.821897ms)
+✔ property: recursive reset and watches use whole segments (15.589338ms)
+✔ property: reset collision rejects atomically and broader reset recovers (26.880425ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 274.773842
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+> text-vfs-probe@0.0.0-experiment test:types
+> tsc -p examples/tsconfig.json
+
+
+> text-vfs-probe@0.0.0-experiment test:browser
+> npm run build && node scripts/browser-test.mjs
+
+
+> text-vfs-probe@0.0.0-experiment build
+> tsc -p tsconfig.json
+
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+{
+  "recordedAt": "2026-12-24T20:45:33.951Z",
+  "browser": "156.0.8078.79",
+  "executablePath": "/usr/bin/chromium",
+  "tests": [
+    "editor save/reload",
+    "theme watch/reload",
+    "invalid settings fallback",
+    "terminal write/cat",
+    "tombstone/reload/reset",
+    "390px layout overflow",
+    "native quota overwrite/tombstone/recovery",
+    "namespace isolation"
+  ],
+  "nativeStorage": {
+    "overwriteFailure": "QuotaExceededError",
+    "tombstoneFailure": "QuotaExceededError",
+    "fillerCharacters": 5242817,
+    "recovery": true
+  },
+  "benchmark": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 5,
+    "samples": [
+      {
+        "open": 1,
+        "read1000": 0.6000000000931323,
+        "write1000": 555.0999999999767,
+        "delete100": 83,
+        "reset100": 84.5,
+        "list11": 1.2000000000698492,
+        "reopen": 2.299999999930151,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1.400000000023283,
+        "read1000": 1,
+        "write1000": 617.4000000000233,
+        "delete100": 86.80000000004657,
+        "reset100": 85.59999999997672,
+        "list11": 0.9000000000232831,
+        "reopen": 1.7999999999301508,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1,
+        "read1000": 0.7000000000698492,
+        "write1000": 615.3999999999069,
+        "delete100": 138.60000000009313,
+        "reset100": 91.09999999997672,
+        "list11": 1.099999999976717,
+        "reopen": 1.8000000000465661,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1.8000000000465661,
+        "read1000": 0.7000000000698492,
+        "write1000": 627.9000000000233,
+        "delete100": 89.90000000002328,
+        "reset100": 86.5,
+        "list11": 0.8999999999068677,
+        "reopen": 2.800000000046566,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1.6000000000931323,
+        "read1000": 0.5,
+        "write1000": 695.5,
+        "delete100": 118.59999999997672,
+        "reset100": 117.5,
+        "list11": 0.7999999999301508,
+        "reopen": 1.5,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      }
+    ]
+  },
+  "pageErrors": []
+}
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+> text-vfs-probe@0.0.0-experiment test:consumer
+> node scripts/consumer-test.mjs
+
+Installed tarball: ESM import, declarations, editor/settings/terminal and reopen passed.
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

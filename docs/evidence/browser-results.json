@@ -1,0 +1,83 @@
+{
+  "recordedAt": "2026-12-24T20:45:33.951Z",
+  "browser": "156.0.8078.79",
+  "executablePath": "/usr/bin/chromium",
+  "tests": [
+    "editor save/reload",
+    "theme watch/reload",
+    "invalid settings fallback",
+    "terminal write/cat",
+    "tombstone/reload/reset",
+    "390px layout overflow",
+    "native quota overwrite/tombstone/recovery",
+    "namespace isolation"
+  ],
+  "nativeStorage": {
+    "overwriteFailure": "QuotaExceededError",
+    "tombstoneFailure": "QuotaExceededError",
+    "fillerCharacters": 5242817,
+    "recovery": true
+  },
+  "benchmark": {
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 5,
+    "samples": [
+      {
+        "open": 1,
+        "read1000": 0.6000000000931323,
+        "write1000": 555.0999999999767,
+        "delete100": 83,
+        "reset100": 84.5,
+        "list11": 1.2000000000698492,
+        "reopen": 2.299999999930151,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1.400000000023283,
+        "read1000": 1,
+        "write1000": 617.4000000000233,
+        "delete100": 86.80000000004657,
+        "reset100": 85.59999999997672,
+        "list11": 0.9000000000232831,
+        "reopen": 1.7999999999301508,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1,
+        "read1000": 0.7000000000698492,
+        "write1000": 615.3999999999069,
+        "delete100": 138.60000000009313,
+        "reset100": 91.09999999997672,
+        "list11": 1.099999999976717,
+        "reopen": 1.8000000000465661,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1.8000000000465661,
+        "read1000": 0.7000000000698492,
+        "write1000": 627.9000000000233,
+        "delete100": 89.90000000002328,
+        "reset100": 86.5,
+        "list11": 0.8999999999068677,
+        "reopen": 2.800000000046566,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      },
+      {
+        "open": 1.6000000000931323,
+        "read1000": 0.5,
+        "write1000": 695.5,
+        "delete100": 118.59999999997672,
+        "reset100": 117.5,
+        "list11": 0.7999999999301508,
+        "reopen": 1.5,
+        "checksum": 33290,
+        "overlayCharacters": 33925
+      }
+    ]
+  },
+  "pageErrors": []
+}
