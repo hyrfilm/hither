@@ -1,0 +1,37 @@
+{
+  "name": "folio-vfs-local",
+  "description": "Small synchronous text filesystem with bundled defaults and per-file persistence",
+  "version": "0.0.0-experiment",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "skills/vfs",
+    "examples",
+    "docs"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:browser": "npm run build && node scripts/browser.mjs",
+    "test:pack": "node scripts/pack.mjs",
+    "check": "npm test && npm run test:pack && node scripts/browser.mjs",
+    "demo": "npm run build && node scripts/serve.mjs --demo",
+    "bench": "npm run build && node scripts/bench.mjs",
+    "bench:browser": "npm run build && node scripts/browser.mjs --bench",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.1",
+    "playwright-core": "1.66.1",
+    "typescript": "5.9.3"
+  }
+}

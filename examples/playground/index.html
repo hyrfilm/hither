@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio · Text filesystem</title>
+<link rel="stylesheet" href="/examples/playground/style.css">
+<script type="importmap">{"imports":{"folio-vfs-local":"/dist/index.js"}}</script>
+<main>
+  <header>
+    <h1><svg viewBox="0 0 32 34" width="32" height="34" aria-hidden="true"><path fill="#d49d7d" d="M1 6 22 1v25L1 32z"/><path fill="#376354" d="M9 4h16l6 6v22H9z"/><path fill="#fffdf8" d="M24 4v7h7zM14 15h12v2H14zm0 5h9v2h-9z"/></svg> Folio</h1>
+    <span>Text filesystem playground</span>
+    <small>localStorage</small>
+  </header>
+  <section class="workspace" aria-label="Workspace">
+    <aside><h2>Files</h2><nav id="tree" aria-label="Open a file"></nav></aside>
+    <article>
+      <div class="bar">
+        <input aria-label="File path" id="path" spellcheck="false">
+        <button id="load">Open</button>
+      </div>
+      <textarea id="body" aria-label="File contents" spellcheck="false"></textarea>
+      <div class="bar">
+        <button id="save">Save</button>
+        <button id="reset">Reset</button>
+        <button id="remove">Remove</button>
+        <output id="result"></output>
+      </div>
+    </article>
+  </section>
+  <p id="warning" role="alert" hidden>Choose a whole number from 12 to 32 in /editor/size.json. Using 18 until fixed.</p>
+  <section class="console" aria-label="Terminal">
+    <h2>Terminal <span>ls · cat · write · rm · reset</span></h2>
+    <pre id="log" role="log">Try a command or edit the file above.</pre>
+    <form><label for="command">$</label><input id="command" autocomplete="off" spellcheck="false" value="write /editor/size.json 22"><button>Run</button></form>
+  </section>
+  <footer>Save to create or replace a file. Remove hides it. Reset discards the edit and restores any original.</footer>
+</main>
+<script type="module" src="/examples/playground/app.mjs"></script>
+</html>
