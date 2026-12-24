@@ -1,0 +1,35 @@
+{
+  "name": "folio-vfs-spike",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "A synchronous two-layer text filesystem for browsers.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "skills",
+    "examples",
+    "docs"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:browser": "npm run build && node test/browser.mjs",
+    "test:install": "npm run build && node test/install.mjs",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "bench": "npm run build && node scripts/bench.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "fast-check": "4.3.0",
+    "playwright-core": "1.57.0",
+    "typescript": "5.9.3"
+  }
+}

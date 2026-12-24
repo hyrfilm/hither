@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio · Text editor</title>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"folio-vfs-spike":"/dist/index.js"}}</script>
+<script type="module" src="./ui.js"></script>
+</head><body>
+<header><span>Folio</span><span>Local text workspace</span></header>
+<main><section><h1>Text editor</h1>
+<form id="editor"><label for="path">File path</label>
+<div class="line"><input id="path" value="/notes/welcome.txt" spellcheck="false"><button type="button" id="open">Open</button></div>
+<label for="body">Contents</label><textarea id="body" rows="8" spellcheck="false"></textarea>
+<div class="actions"><button type="submit">Save text</button><button type="button" id="restore">Reset file</button></div>
+<output id="message" aria-live="polite"></output></form></section>
+<section><h2>File console</h2><p>Try <code>ls /</code> or <code>cat /notes/welcome.txt</code>. Set the editor theme with
+<code>put /settings/editor.json {"theme":"dark"}</code>.</p>
+<form id="terminal"><label for="cmd">Command</label><div class="line"><input id="cmd" value="ls /" spellcheck="false"><button>Run</button></div></form>
+<pre id="result" aria-live="polite"></pre></section></main>
+</body></html>
