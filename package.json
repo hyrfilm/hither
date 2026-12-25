@@ -1,7 +1,7 @@
 {
-  "name": "folio-vfs-local",
-  "description": "Small synchronous text filesystem with bundled defaults and per-file persistence",
-  "version": "0.0.0-experiment",
+  "name": "hither",
+  "description": "A small synchronous text filesystem for the browser: bundled files under a layer of the user's edits",
+  "version": "0.1.0",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -14,19 +14,14 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "skills/vfs",
-    "examples",
-    "docs"
+    "examples"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test test/*.test.mjs",
-    "test:browser": "npm run build && node scripts/browser.mjs",
-    "test:pack": "node scripts/pack.mjs",
-    "check": "npm test && npm run test:pack && node scripts/browser.mjs",
-    "demo": "npm run build && node scripts/serve.mjs --demo",
-    "bench": "npm run build && node scripts/bench.mjs",
-    "bench:browser": "npm run build && node scripts/browser.mjs --bench",
+    "test": "npm run build && node --experimental-webstorage --test test/*.test.mjs",
+    "test:browser": "npm run build && node test/browser.mjs",
+    "examples": "npm run build && node examples/run.mjs",
+    "check": "npm test && npm run examples && npm run test:browser",
     "prepack": "npm run build"
   },
   "devDependencies": {

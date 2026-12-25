@@ -1,37 +1,43 @@
-// A Map is already a synchronous, reusable in-memory overlay.
-export type Overlay = {
+import { coded } from "./errors.js"
+
+// Where the user's layer is kept: one record per file path, holding the file's
+// text, or null for a bundled file the user removed. A Map is one already, and
+// keeps the layer in memory. Wrap an overlay to log, cache, route or refuse.
+type Overlay = {
   entries(): Iterable<readonly [string, string | null]>
   set(path: string, value: string | null): void
   delete(path: string): void
 }
 
-/** Use one exclusive namespace per filesystem. Opening never modifies storage. */
-export function webStorage(storage: Storage, namespace: string): Overlay {
-  if (typeof namespace !== "string" || !namespace.trim())
-    throw new TypeError("Expected a nonblank storage namespace")
+const FILE = "="
+const REMOVED = "-"
 
-  if (!storage || typeof storage.key !== "function" || typeof storage.getItem !== "function" ||
-      typeof storage.setItem !== "function" || typeof storage.removeItem !== "function")
-    throw new TypeError("Expected a Web Storage area")
+function decode(key: string, record: string) {
+  if (record === REMOVED) return null
+  if (record.startsWith(FILE)) return record.slice(FILE.length)
+  throw coded(new Error(`Damaged record: ${key}`), "ECORRUPT")
+}
 
-  const prefix = `folio/v1:${JSON.stringify(namespace)}:`
+// Keeps the layer in localStorage or sessionStorage, one key per file. A
+// namespace has one writer: a second open handle does not see the first one's edits.
+function webStorage(storage: Storage, namespace: string): Overlay {
+  // Quoting the namespace keeps "a" apart from "a:b".
+  const prefix = `hither/v1:${JSON.stringify(namespace)}:`
   return {
     *entries() {
-      const length = storage.length
-      if (!Number.isSafeInteger(length) || length < 0) throw new TypeError("Invalid storage length")
-      for (let i = 0; i < length; i++) {
-        const key = storage.key(i)
-        if (!key?.startsWith(prefix)) continue
-        const data = storage.getItem(key)
-        if (data === null) throw new Error(`Missing storage entry: ${key}`)
-        yield [key.slice(prefix.length), JSON.parse(data)]
+      for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index)!
+        if (key.startsWith(prefix)) yield [key.slice(prefix.length), decode(key, storage.getItem(key)!)]
       }
     },
     set(path, value) {
-      storage.setItem(prefix + path, JSON.stringify(value))
+      storage.setItem(prefix + path, value === null ? REMOVED : FILE + value)
     },
     delete(path) {
       storage.removeItem(prefix + path)
     },
   }
 }
+
+export type { Overlay }
+export { webStorage }

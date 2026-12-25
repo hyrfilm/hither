@@ -1,91 +1,153 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { createVfs } from "folio-vfs-local"
+import { createVfs } from "hither"
 
-test("default memory is private, reusable memory survives reopen and base is snapshotted", () => {
-  const base = { "/a": "", "/b": "B" }
-  const edits = new Map()
-  const fs = createVfs(base, edits)
-  base["/b"] = "changed"
-  assert.equal(fs.read("/b"), "B")
-  assert.equal(fs.read("/a"), "")
-  assert.equal(fs.read("/missing"), undefined)
-  assert.equal(fs.write("/a", "new"), true)
-  assert.equal(createVfs(base, edits).read("/a"), "new")
-  assert.equal(createVfs(base).read("/a"), "")
-  assert.equal(fs.write("/a", ""), true)
-  assert.equal(edits.size, 0)
-  assert.equal(fs.reset("/a"), false)
-  fs.rm("/b")
-  assert.equal(base["/b"], "changed")
-  assert.equal(fs.reset("/b"), true)
-  assert.equal(fs.read("/b"), "B")
+const files = { "/notes/a.txt": "bundled a", "/notes/b.txt": "bundled b" }
+const coded = code => ({ code })
+
+test("read returns a bundled file's text", () => {
+  assert.equal(createVfs({ files }).read("/notes/a.txt"), "bundled a")
 })
 
-test("normalize lexically, case and whitespace matter, lists sort by code unit", () => {
+test("read returns undefined for a file that isn't there", () => {
+  assert.equal(createVfs({ files }).read("/notes/missing.txt"), undefined)
+})
+
+test("an empty file is still a file", () => {
   const fs = createVfs()
-  const names = ["__proto__", "constructor", "toString", "10", "2", " x ", "X", "x", "ä", "é", "é", "🙂", "%2e%2e"]
-  for (const name of names) fs.write(`//here/./tmp/..//${name}`, name)
-  assert.deepEqual(fs.list("/here//."), [" x ", "%2e%2e", "10", "2", "X", "__proto__", "constructor", "é", "toString", "x", "ä", "é", "🙂"])
-  for (const name of names) assert.equal(fs.read("/here/" + name), name)
-  assert.deepEqual(fs.list("/here/../"), ["here/"])
-  assert.deepEqual(fs.list("/absent"), [])
-  const listing = fs.list("/")
-  listing.pop()
-  assert.deepEqual(fs.list("///"), ["here/"])
-  assert.equal(fs.read("/here/x/../X"), "X")
+  fs.write("/empty", "")
+  assert.equal(fs.read("/empty"), "")
 })
 
-test("malformed paths and above-root traversal fail at every boundary", () => {
+test("write creates a file along with its directories", () => {
   const fs = createVfs()
-  for (const p of [null, 1, [], "", "a", ".", " /x", "/..", "/a/../../x", "/a\\b", "/a\0", "/x\ny", "/a\u007f"]) {
-    for (const op of [fs.read, fs.list, fs.rm, fs.reset, x => fs.write(x, "ok"), x => fs.watch(x, () => {})])
-      assert.throws(() => op(p), TypeError)
-    assert.throws(() => createVfs({ [p]: "" }), TypeError)
-  }
-  for (const path of ["/", "//", "/a/", "/a/.", "/a/b/..", "/a/.."]) {
-    for (const op of [fs.read, fs.rm, fs.reset, x => fs.write(x, "ok")])
-      assert.throws(() => op(path), TypeError)
-  }
-  assert.deepEqual(fs.list(), [])
+  assert.equal(fs.write("/deep/er/file", "new"), true)
+  assert.equal(fs.read("/deep/er/file"), "new")
 })
 
-test("payload and base validation rejects coercion, aliases and collisions in both orders", () => {
+test("write replaces a bundled file's text", () => {
+  const fs = createVfs({ files })
+  fs.write("/notes/a.txt", "mine")
+  assert.equal(fs.read("/notes/a.txt"), "mine")
+})
+
+test("write returns false when the text is already there", () => {
+  assert.equal(createVfs({ files }).write("/notes/a.txt", "bundled a"), false)
+})
+
+test("writing the bundled text back drops the user's edit", () => {
+  const overlay = new Map()
+  const fs = createVfs({ files, overlay })
+  fs.write("/notes/a.txt", "mine")
+  fs.write("/notes/a.txt", "bundled a")
+  assert.equal(overlay.size, 0)
+})
+
+test("rm hides a bundled file", () => {
+  const fs = createVfs({ files })
+  assert.equal(fs.rm("/notes/a.txt"), true)
+  assert.equal(fs.read("/notes/a.txt"), undefined)
+})
+
+test("rm removes a file the user made", () => {
+  const overlay = new Map()
+  const fs = createVfs({ overlay })
+  fs.write("/mine", "x")
+  fs.rm("/mine")
+  assert.deepEqual([fs.read("/mine"), overlay.size], [undefined, 0])
+})
+
+test("rm returns false when there is no such file", () => {
+  assert.equal(createVfs({ files }).rm("/notes/missing.txt"), false)
+})
+
+test("reset shows a removed bundled file again", () => {
+  const fs = createVfs({ files })
+  fs.rm("/notes/a.txt")
+  assert.equal(fs.reset("/notes/a.txt"), true)
+  assert.equal(fs.read("/notes/a.txt"), "bundled a")
+})
+
+test("reset drops an edit to a bundled file", () => {
+  const fs = createVfs({ files })
+  fs.write("/notes/a.txt", "mine")
+  fs.reset("/notes/a.txt")
+  assert.equal(fs.read("/notes/a.txt"), "bundled a")
+})
+
+test("reset removes a file only the user made", () => {
+  const fs = createVfs({ files })
+  fs.write("/notes/mine.txt", "x")
+  fs.reset("/notes/mine.txt")
+  assert.equal(fs.read("/notes/mine.txt"), undefined)
+})
+
+test("reset returns false when the user changed nothing there", () => {
+  assert.equal(createVfs({ files }).reset("/notes"), false)
+})
+
+test("reset of a directory brings back every bundled file below it", () => {
+  const fs = createVfs({ files })
+  fs.write("/notes/a.txt", "mine")
+  fs.rm("/notes/b.txt")
+  fs.write("/notes/deep/mine.txt", "x")
+  assert.equal(fs.reset("/notes"), true)
+  assert.deepEqual(
+    ["/notes/a.txt", "/notes/b.txt", "/notes/deep/mine.txt"].map(fs.read),
+    ["bundled a", "bundled b", undefined],
+  )
+})
+
+test("reset of a directory leaves its neighbours alone", () => {
+  const fs = createVfs({ files })
+  fs.write("/notes-old/a.txt", "kept")
+  fs.write("/notes/a.txt", "mine")
+  fs.reset("/notes")
+  assert.equal(fs.read("/notes-old/a.txt"), "kept")
+})
+
+test("the bundled files are copied when the filesystem opens", () => {
+  const bundle = { "/a": "then" }
+  const fs = createVfs({ files: bundle })
+  bundle["/a"] = "later"
+  assert.equal(fs.read("/a"), "then")
+})
+
+test("file contents must be text", () => {
   const fs = createVfs()
-  for (const v of [undefined, null, {}, 1, false, ["str"]]) {
-    assert.throws(() => fs.write("/x", v), TypeError)
-    assert.throws(() => createVfs({ "/x": v }), TypeError)
-    if (v !== null) assert.throws(() => createVfs({}, new Map([["/x", v]])), TypeError)
-  }
-  for (const base of [[], new Map(), 12, null]) assert.throws(() => createVfs(base), TypeError)
-  for (const base of [{ "/x": "", "//x": "" }, { "/x/y": "", "/x": "" }, { "/x": "", "/x/y": "" }])
-    assert.throws(() => createVfs(base), RangeError)
-  assert.equal(createVfs(Object.assign(Object.create(null), { "/x": "ok" })).read("/x"), "ok")
+  for (const value of [undefined, null, 1, {}, ["text"]]) assert.throws(() => fs.write("/x", value), coded("EINVAL"))
 })
 
-test("bundled file slots stay reserved when hidden, only unneeded user directories vanish", () => {
-  const edits = new Map()
-  const base = { "/a/b": "bundle" }
-  const fs = createVfs(base, edits)
-  for (const target of ["/a", "/a/b/c"]) {
-    for (const op of [fs.read, fs.reset, fs.rm, x => fs.write(x, "hi")])
-      assert.throws(() => op(target), RangeError)
+test("a file cannot be written, read or removed where a directory is", () => {
+  const fs = createVfs({ files })
+  for (const act of [() => fs.write("/notes", "x"), () => fs.read("/notes"), () => fs.rm("/notes")]) {
+    assert.throws(act, coded("EISDIR"))
   }
-  assert.throws(() => fs.list("/a/b"), RangeError)
-  assert.equal(fs.rm("/a/b"), true)
-  assert.deepEqual(fs.list(), ["a/"])
-  assert.deepEqual(fs.list("/a"), [])
-  assert.throws(() => fs.write("/a/b/c", "x"), RangeError)
-  assert.throws(() => fs.write("/a", "x"), RangeError)
-  assert.deepEqual(createVfs(base, edits).list(), ["a/"])
-  fs.write("/u/v/a", "a")
-  fs.write("/u/v/b", "b")
-  fs.rm("/u/v/b")
-  assert.deepEqual(fs.list("/u/v"), ["a"])
-  fs.reset("/u/v/a")
-  assert.deepEqual(fs.list(), ["a/"])
-  fs.write("/u", "back")
-  assert.deepEqual(fs.list(), ["a/", "u"])
-  assert.equal(fs.reset("/a/b"), true)
-  assert.deepEqual(fs.list("/a"), ["b"])
+})
+
+test("nothing can be stored below a file", () => {
+  const fs = createVfs({ files })
+  assert.throws(() => fs.write("/notes/a.txt/below", "x"), coded("ENOTDIR"))
+})
+
+test("a removed bundled file keeps its place", () => {
+  const fs = createVfs({ files })
+  fs.rm("/notes/a.txt")
+  assert.throws(() => fs.write("/notes/a.txt/below", "x"), coded("ENOTDIR"))
+})
+
+test("two bundled paths that name one file are refused", () => {
+  assert.throws(() => createVfs({ files: { "/a": "1", "//a": "2" } }), coded("EEXIST"))
+})
+
+test("a bundle with a file where it also has a directory is refused", () => {
+  assert.throws(() => createVfs({ files: { "/a": "1", "/a/b": "2" } }), coded("ENOTDIR"))
+})
+
+test("a path is free for a file again once the user's directory there has emptied", () => {
+  const fs = createVfs()
+  fs.write("/a/only", "x")
+  fs.rm("/a/only")
+  fs.write("/a", "now a file")
+  assert.equal(fs.read("/a"), "now a file")
 })

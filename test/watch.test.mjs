@@ -1,79 +1,182 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { createVfs } from "folio-vfs-local"
+import { spawnSync } from "node:child_process"
+import { createVfs } from "hither"
 
-test("exact, nearest directory, then root. One event per successful edit", () => {
-  const fs = createVfs({ "/a/b/c": "one" })
-  const log = []
-  const events = []
-  for (const key of ["/", "/a/", "/a/b/", "/a/b", "/a/./b/c", "/a/b/c/", "/a/bc/", "/x/../a/b/.", "/a/b/c"])
-    fs.watch(key, event => {
-      log.push(key)
-      if (key === "/") events.push(event)
-    })
-  assert.equal(fs.write("/a/b/c", "one"), false)
-  assert.equal(fs.reset("/a/b/c"), false)
-  fs.write("/a//b/./c", "two")
-  assert.equal(fs.rm("/a/b/c"), true)
-  assert.equal(fs.rm("/a/b/c"), false)
-  assert.equal(fs.reset("/a/b/c"), true)
-  assert.deepEqual(log, Array(3).fill(["/a/./b/c", "/a/b/c", "/a/b/", "/x/../a/b/.", "/a/", "/"]).flat())
-  assert.deepEqual(events, [
-    { kind: "write", path: "/a/b/c", before: "one", after: "two" },
-    { kind: "rm", path: "/a/b/c", before: "two", after: undefined },
-    { kind: "reset", path: "/a/b/c", before: undefined, after: "one" },
-  ])
-  assert.ok(events.every(Object.isFrozen))
-  log.length = 0
-  fs.write("/a/bc/x", "v")
-  assert.deepEqual(log, ["/a/bc/", "/a/", "/"])
+// Opens a filesystem and records every change a watcher at `path` hears.
+function watched(path, options) {
+  const fs = createVfs(options)
+  const heard = []
+  const stop = fs.watch(path, change => heard.push(change))
+  return { fs, heard, stop }
+}
+
+test("a watcher hears a write to its file, with the text before and after", () => {
+  const { fs, heard } = watched("/a", { files: { "/a": "old" } })
+  fs.write("/a", "new")
+  assert.deepEqual(heard, [{ kind: "write", path: "/a", before: "old", after: "new" }])
 })
 
-test("reentrant writes commit immediately and dispatch FIFO to commit-time subscriptions", () => {
+test("a watcher hears a removal", () => {
+  const { fs, heard } = watched("/a", { files: { "/a": "old" } })
+  fs.rm("/a")
+  assert.deepEqual(heard, [{ kind: "rm", path: "/a", before: "old", after: undefined }])
+})
+
+test("a watcher hears a reset", () => {
+  const { fs, heard } = watched("/a", { files: { "/a": "old" } })
+  fs.rm("/a")
+  heard.length = 0
+  fs.reset("/a")
+  assert.deepEqual(heard, [{ kind: "reset", path: "/a", before: undefined, after: "old" }])
+})
+
+test("a watcher on a directory hears changes anywhere below it", () => {
+  const { fs, heard } = watched("/settings")
+  fs.write("/settings/audio/latency.json", "20")
+  assert.deepEqual(heard.map(change => change.path), ["/settings/audio/latency.json"])
+})
+
+test("a watcher on the root hears everything", () => {
+  const { fs, heard } = watched("/")
+  fs.write("/a/b", "1")
+  assert.equal(heard.length, 1)
+})
+
+test("a watcher does not hear a neighbour whose name starts the same", () => {
+  const { fs, heard } = watched("/a")
+  fs.write("/ab/x", "1")
+  assert.deepEqual(heard, [])
+})
+
+test("a watcher can be set before its file exists", () => {
+  const { fs, heard } = watched("/later")
+  fs.write("/later", "now")
+  assert.equal(heard[0].after, "now")
+})
+
+test("a directory reset is one change per file that changed", () => {
+  const { fs, heard } = watched("/d", { files: { "/d/a": "a", "/d/b": "b", "/d/c": "c" } })
+  fs.write("/d/a", "edited")
+  fs.rm("/d/b")
+  heard.length = 0
+  fs.reset("/d")
+  assert.deepEqual(heard.map(change => [change.kind, change.path, change.after]), [["reset", "/d/a", "a"], ["reset", "/d/b", "b"]])
+})
+
+test("the file's own watchers run first, then each directory above it, each in the order subscribed", () => {
   const fs = createVfs()
-  const log = []
-  fs.watch("/x", ({ after }) => {
-    log.push("first:" + after)
-    if (after !== "A") return
-    fs.write("/x", "B")
-    stop()
-    stop()
-    fs.watch("/x", e => log.push("late:" + e.after))
-    fs.write("/x", "C")
+  const order = []
+  for (const [name, path] of [["root", "/"], ["file 1", "/a/b"], ["directory", "/a"], ["file 2", "/a/b"]]) fs.watch(path, () => order.push(name))
+  fs.write("/a/b", "1")
+  assert.deepEqual(order, ["file 1", "file 2", "directory", "root"])
+})
+
+for (const [name, act] of [
+  ["writing the text a file already has", fs => fs.write("/a", "old")],
+  ["removing a file that isn't there", fs => fs.rm("/missing")],
+  ["resetting a file the user didn't change", fs => fs.reset("/a")],
+]) {
+  test(`${name} is not announced`, () => {
+    const { fs, heard } = watched("/", { files: { "/a": "old" } })
+    act(fs)
+    assert.deepEqual(heard, [])
   })
-  const stop = fs.watch("/x", e => log.push("second:" + e.after))
-  fs.watch("/", e => log.push("root:" + e.after + " sees " + fs.read("/x")))
-  fs.write("/x", "A")
-  assert.deepEqual(log, [
-    "first:A", "second:A", "root:A sees C",
-    "first:B", "second:B", "root:B sees C",
-    "first:C", "late:C", "root:C sees C",
-  ])
+}
+
+test("a reset that leaves the text as it was is not announced", () => {
+  const overlay = new Map()
+  createVfs({ files: { "/a": "v1" }, overlay }).write("/a", "v2")
+  // The next release bundles the same text the user had written.
+  const { fs, heard } = watched("/", { files: { "/a": "v2" }, overlay })
+  assert.equal(fs.reset("/a"), true)
+  assert.deepEqual(heard, [])
 })
 
-test("each registration owns one slot, unsubscribe is idempotent and can outlive a group", () => {
-  const fs = createVfs()
-  assert.throws(() => fs.watch("/", null), TypeError)
-  let calls = 0
-  const run = () => calls++
-  const stop = fs.watch("/", run)
-  const another = fs.watch("/", run)
-  fs.write("/x", "")
+test("a change cannot be modified by a listener", () => {
+  const { fs, heard } = watched("/")
+  fs.write("/a", "1")
+  assert.ok(Object.isFrozen(heard[0]))
+})
+
+test("unsubscribing stops a listener", () => {
+  const { fs, heard, stop } = watched("/")
   stop()
-  fs.rm("/x")
-  another()
-  fs.write("/x", "")
-  fs.watch("/", run)
-  another()
-  fs.reset("/x")
-  assert.equal(calls, 4)
+  fs.write("/a", "1")
+  assert.deepEqual(heard, [])
 })
 
-test("a long but finite same-path cascade doesn't grow the call stack", () => {
+test("a listener unsubscribed by an earlier listener is not called for the same change", () => {
   const fs = createVfs()
+  let stopSecond
+  let calls = 0
+  fs.watch("/a", () => stopSecond())
+  stopSecond = fs.watch("/a", () => calls++)
+  fs.write("/a", "1")
+  assert.equal(calls, 0)
+})
+
+test("unsubscribing twice is harmless", () => {
+  const { fs, heard, stop } = watched("/")
+  stop()
+  stop()
+  const other = []
+  fs.watch("/", change => other.push(change))
+  fs.write("/a", "1")
+  assert.deepEqual([heard.length, other.length], [0, 1])
+})
+
+test("the same function subscribed twice is two subscriptions", () => {
+  const fs = createVfs()
+  let calls = 0
+  const listener = () => calls++
+  fs.watch("/", listener)
+  fs.watch("/", listener)()
+  fs.write("/a", "1")
+  assert.equal(calls, 1)
+})
+
+test("a write made by a listener is stored at once and announced after the current change", () => {
+  const fs = createVfs()
+  const log = []
+  fs.watch("/a", change => {
+    log.push(`first hears ${change.after}`)
+    if (change.after === "1") {
+      fs.write("/a", "2")
+      log.push(`first reads ${fs.read("/a")}`)
+    }
+  })
+  fs.watch("/a", change => log.push(`second hears ${change.after}`))
+  fs.write("/a", "1")
+  assert.deepEqual(log, ["first hears 1", "first reads 2", "second hears 1", "first hears 2", "second hears 2"])
+})
+
+test("a long chain of writes from a listener does not grow the stack", () => {
+  const fs = createVfs()
+  const LAST = 12_000
   fs.watch("/n", ({ after }) => {
-    if (+after < 12000) fs.write("/n", String(+after + 1))
+    if (Number(after) < LAST) fs.write("/n", String(Number(after) + 1))
   })
   fs.write("/n", "0")
-  assert.equal(fs.read("/n"), "12000")
+  assert.equal(fs.read("/n"), String(LAST))
+})
+
+test("a listener must be a function", () => {
+  assert.throws(() => createVfs().watch("/", null), { code: "EINVAL" })
+})
+
+// An uncaught error fails the test runner's own process, so this runs in a process of its own.
+test("a listener that throws stops neither the write nor the other listeners, and its error is not swallowed", () => {
+  const script = `
+    import { createVfs } from "hither"
+    const fs = createVfs()
+    let later = 0
+    fs.watch("/a", () => { throw new Error("listener bug") })
+    fs.watch("/a", () => later++)
+    console.log(JSON.stringify([fs.write("/a", "1"), fs.read("/a"), later]))
+  `
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" })
+  assert.equal(run.stdout.trim(), '[true,"1",1]')
+  assert.match(run.stderr, /listener bug/)
+  assert.notEqual(run.status, 0)
 })

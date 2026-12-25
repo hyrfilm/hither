@@ -1,6 +1,7 @@
+import { coded } from "./errors.js"
 import { parse } from "./path.js"
 
-export type Change = Readonly<{
+type Change = Readonly<{
   kind: "write" | "rm" | "reset"
   path: string
   before: string | undefined
@@ -8,43 +9,46 @@ export type Change = Readonly<{
 }>
 
 type Listener = (change: Change) => void
+type Subscription = { run: Listener; active: boolean }
 
-export function subscriptions() {
-  const groups = new Map<string, Set<{ run: Listener }>>()
-  const queue: { change: Change; listeners: Listener[] }[] = []
+function subscriptions() {
+  const byPath = new Map<string, Set<Subscription>>()
+  const queue: { change: Change; subscribers: Subscription[] }[] = []
 
-  function watch(input: string, run: Listener) {
-    if (typeof run !== "function") throw new TypeError("Expected a listener")
-    const { path, directory } = parse(input)
-    const key = directory && path !== "/" ? path + "/" : path
-    const group = groups.get(key) ?? new Set()
-    const slot = { run }
-    group.add(slot)
-    groups.set(key, group)
+  // A watch covers its path and everything below it.
+  function watch(path: string, listener: Listener) {
+    if (typeof listener !== "function") throw coded(new TypeError("Expected a listener"), "EINVAL")
+    const watched = parse(path).path
+    const group = byPath.get(watched) ?? new Set()
+    const subscription = { run: listener, active: true }
+    group.add(subscription)
+    byPath.set(watched, group)
     return () => {
-      if (group.delete(slot) && !group.size) groups.delete(key)
+      subscription.active = false
+      if (group.delete(subscription) && !group.size) byPath.delete(watched)
     }
   }
 
   function notify(change: Change) {
-    if (!groups.size) return
-    const listeners: Listener[] = []
-    let key = change.path
+    // The file's own watchers first, then each directory above it, up to the root.
+    const subscribers: Subscription[] = []
+    let path = change.path
     while (true) {
-      for (const slot of groups.get(key) ?? []) listeners.push(slot.run)
-      if (key === "/") break
-      // Skip a possible terminal slash, then include the parent's slash.
-      key = key.slice(0, key.lastIndexOf("/", key.length - 2) + 1)
+      for (const subscription of byPath.get(path) ?? []) subscribers.push(subscription)
+      if (path === "/") break
+      path = path.slice(0, path.lastIndexOf("/")) || "/"
     }
 
-    // Snapshot at commit. A nested mutation appends to the active drain.
-    queue.push({ change: Object.freeze(change), listeners })
+    // A write made by a listener is stored at once; its own notification waits its turn here.
+    queue.push({ change: Object.freeze(change), subscribers })
     if (queue.length > 1) return
     for (const event of queue) {
-      for (const run of event.listeners) {
+      for (const subscription of event.subscribers) {
+        if (!subscription.active) continue
         try {
-          run(event.change)
+          subscription.run(event.change)
         } catch (error) {
+          // The change is already stored and the other listeners still run; the failure surfaces as an uncaught error.
           queueMicrotask(() => { throw error })
         }
       }
@@ -54,3 +58,6 @@ export function subscriptions() {
 
   return { watch, notify }
 }
+
+export type { Change }
+export { subscriptions }
