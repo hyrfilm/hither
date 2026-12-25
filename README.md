@@ -16,7 +16,7 @@ const stop = fs.watch("/settings", change => console.log(change.path, change.aft
 
 fs.read("/settings/theme.json")             // '"light"'
 fs.write("/settings/theme.json", '"dark"')  // kept in localStorage; the watcher is called
-fs.list("/settings")                        // [{ name: "theme.json", kind: "file" }]
+fs.list("/settings")                        // [{ name: "theme.json", kind: "file", path: "/settings/theme.json" }]
 fs.reset("/settings/theme.json")            // back to '"light"'
 stop()
 ```
@@ -66,7 +66,7 @@ Because only differences are kept, an app update reaches every file the user lef
 | Call | Does | Returns |
 | --- | --- | --- |
 | `read(path)` | Reads a file. | Its text, or `undefined` when there is no such file. |
-| `list(path = "/")` | Lists a directory. | `{ name, kind }[]`, `kind` being `"file"` or `"directory"`, sorted by name. `[]` when nothing is there. |
+| `list(path = "/")` | Lists a directory. | `{ name, kind, path }[]`, `kind` being `"file"` or `"directory"` and `path` the entry's full path, sorted by name. `[]` when nothing is there. |
 | `write(path, text)` | Creates or replaces a file, creating directories as needed. | `false` when the file already had that text. |
 | `rm(path)` | Removes the user's file, or hides a bundled one. | `false` when there was no such file. |
 | `reset(path)` | Drops the user's edits to a file, or to every file in a directory. `reset("/")` drops them all. | `false` when there were none. |
@@ -75,6 +75,7 @@ Because only differences are kept, an app update reaches every file the user lef
 Things worth knowing:
 
 - **Paths** are absolute and case-sensitive. `/a//b/./c/..` is `/a/b`. A path cannot climb above `/`, and a file's path cannot end in a slash.
+- **A name the user typed** can hold a slash. To keep it one file in one directory, encode it: `` `/songs/${encodeURIComponent(name)}` ``, and `decodeURIComponent(entry.name)` when listing. A name of `.` or `..` is then refused with `EINVAL`.
 - **Directories** are not made or removed. One exists while a file is somewhere inside it.
 - **A bundled file keeps its place** while removed: nothing can be written below its path, so `reset` can always bring it back.
 - **A no-op is free.** Writing the text a file already has, removing a missing file and resetting an untouched one store nothing and call no listener.
@@ -111,8 +112,22 @@ type Overlay = {
 - Leave `overlay` out and edits last as long as the handle.
 - Pass a `Map<string, string | null>` and keep hold of it to open the same edits again.
 - `webStorage(storage, namespace)` keeps them in `localStorage` or `sessionStorage`, one record per file under the key `hither/v1:"<namespace>":<path>`. A write stores that one file, however much else is kept.
+- `routed(routes, rest)` keeps them in more than one place. Each route is a path and an overlay: the file at that path, and everything below it, is kept there, and every other file in `rest`.
 
-Anything else is a wrapper around one of those: sending some paths to `sessionStorage` and the rest to `localStorage`, logging, or refusing a write before it is stored. And since the handle is a plain object of functions, changing what a call does is replacing that function. [`examples/extension.mjs`](examples/extension.mjs) does each in a few lines.
+```ts
+// The working document lasts as long as the tab; everything else is kept for good.
+overlay: routed({ "/app/document.json": webStorage(sessionStorage, "my-app") }, webStorage(localStorage, "my-app"))
+```
+
+Anything else is a wrapper around one of those: logging, or refusing a write before it is stored. And since the handle is a plain object of functions, changing what a call does is replacing that function. [`examples/extension.mjs`](examples/extension.mjs) does each in a few lines.
+
+## Persisting a store
+
+Libraries that persist a store ask for somewhere to keep it, in the shape of `getItem`, `setItem` and `removeItem`. `asStorage(fs)` is that shape, with a file path as the key, so the store is saved as a file like everything else:
+
+```ts
+persist({ name: "/app/document.json", storage: asStorage(fs) })
+```
 
 ## Limits
 

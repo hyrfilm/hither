@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { createVfs } from "hither"
+import { asStorage, createVfs, routed } from "hither"
 
 const files = { "/a": "bundled" }
 
@@ -63,7 +63,7 @@ for (const [name, act] of [
     fs.watch("/", change => heard.push(change))
     overlay.room = 4
     assert.throws(() => act(fs), { message: "full" })
-    assert.deepEqual([fs.read("/a"), fs.list("/"), heard], ["bundled", [{ name: "a", kind: "file" }], []])
+    assert.deepEqual([fs.read("/a"), fs.list("/"), heard], ["bundled", [{ name: "a", kind: "file", path: "/a" }], []])
   })
 }
 
@@ -132,4 +132,47 @@ test("wrapping the overlay lets a caller refuse a write before it is stored", ()
   const fs = createVfs({ files: { "/settings/size.json": "18" }, overlay })
   assert.throws(() => fs.write("/settings/size.json", "{"), SyntaxError)
   assert.equal(fs.read("/settings/size.json"), "18")
+})
+
+test("routed keeps a route's file, and what is below a route's directory, apart from the rest", () => {
+  const [tab, drafts, rest] = [new Map(), new Map(), new Map()]
+  const fs = createVfs({ overlay: routed({ "/app/document.json": tab, "/drafts/": drafts }, rest) })
+  fs.write("/app/document.json", "working copy")
+  fs.write("/app/document.json.bak", "a neighbour with the same start")
+  fs.write("/drafts/one/notes", "draft")
+  fs.write("/draftsman", "another neighbour")
+  assert.deepEqual([...tab.keys()], ["/app/document.json"])
+  assert.deepEqual([...drafts.keys()], ["/drafts/one/notes"])
+  assert.deepEqual([...rest.keys()], ["/app/document.json.bak", "/draftsman"])
+})
+
+test("routed opens again with every route's edits, and removes from where it stored", () => {
+  const [tab, rest] = [new Map(), new Map()]
+  const overlay = () => routed({ "/document": tab }, rest)
+  const first = createVfs({ files, overlay: overlay() })
+  first.write("/document", "working copy")
+  first.write("/a", "mine")
+  const second = createVfs({ files, overlay: overlay() })
+  assert.deepEqual([second.read("/document"), second.read("/a")], ["working copy", "mine"])
+  second.rm("/document")
+  second.reset("/a")
+  assert.deepEqual([tab.size, rest.size], [0, 0])
+})
+
+test("the longest route wins where one lies inside another", () => {
+  const [outer, inner, rest] = [new Map(), new Map(), new Map()]
+  const fs = createVfs({ overlay: routed({ "/a": outer, "/a/b": inner }, rest) })
+  fs.write("/a/x", "")
+  fs.write("/a/b/y", "")
+  assert.deepEqual([[...outer.keys()], [...inner.keys()], rest.size], [["/a/x"], ["/a/b/y"], 0])
+})
+
+test("asStorage reads, writes and removes files by path, with null for a file that is not there", () => {
+  const fs = createVfs({ files })
+  const storage = asStorage(fs)
+  assert.deepEqual([storage.getItem("/a"), storage.getItem("/store.json")], ["bundled", null])
+  storage.setItem("/store.json", "{}")
+  assert.deepEqual([fs.read("/store.json"), storage.getItem("/store.json")], ["{}", "{}"])
+  storage.removeItem("/store.json")
+  assert.deepEqual([fs.read("/store.json"), storage.getItem("/store.json")], [undefined, null])
 })

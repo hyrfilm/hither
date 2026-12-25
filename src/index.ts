@@ -8,7 +8,7 @@ type Edit = string | null | undefined
 type File = { base: string | undefined; edit: Edit }
 type Directory = Map<string, Directory | File>
 type Path = Pick<ReturnType<typeof parse>, "path" | "parts">
-type Entry = { name: string; kind: "file" | "directory" }
+type Entry = { name: string; kind: "file" | "directory"; path: string }
 
 function text(value: unknown): asserts value is string {
   if (typeof value !== "string") throw coded(new TypeError("Expected file contents to be a string"), "EINVAL")
@@ -118,7 +118,7 @@ function createVfs({
       return visible(fileAt(filePath(path)))
     },
 
-    /** What a directory holds, sorted by name. A directory nobody has put a file in is empty. */
+    /** What a directory holds, each entry with its name and full path, sorted by name. A directory nobody has put a file in is empty. */
     list(path = "/"): Entry[] {
       const target = parse(path)
       const node = lookup(target)
@@ -129,7 +129,7 @@ function createVfs({
       }
       const entries: Entry[] = []
       for (const [name, child] of node) {
-        if (hasVisible(child)) entries.push({ name, kind: child instanceof Map ? "directory" : "file" })
+        if (hasVisible(child)) entries.push({ name, kind: child instanceof Map ? "directory" : "file", path: "/" + [...target.parts, name].join("/") })
       }
       return entries.sort((a, b) => (a.name < b.name ? -1 : 1))
     },
@@ -171,6 +171,19 @@ function createVfs({
 
 type Vfs = ReturnType<typeof createVfs>
 
+/** The getItem, setItem and removeItem a store's persistence asks for, with a file path as the key. */
+function asStorage({ read, write, rm }: Pick<Vfs, "read" | "write" | "rm">) {
+  return {
+    getItem: (path: string) => read(path) ?? null,
+    setItem(path: string, value: string) {
+      write(path, value)
+    },
+    removeItem(path: string) {
+      rm(path)
+    },
+  }
+}
+
 export type { Change, Overlay, Vfs }
-export { createVfs }
-export { webStorage } from "./storage.js"
+export { asStorage, createVfs }
+export { routed, webStorage } from "./storage.js"

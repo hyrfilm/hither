@@ -1,21 +1,10 @@
 // Extending hither by wrapping, without changing the library.
 // Run: node examples/extension.mjs
-import { createVfs, webStorage } from "hither"
+import { createVfs, routed, webStorage } from "hither"
 
 // An overlay is three functions over file paths. A Map is one; so is anything that wraps one.
 
-// 1. A new way of storing: send some paths to one place and the rest to another.
-function routed(prefix, inside, outside) {
-  const pick = path => (path.startsWith(prefix) ? inside : outside)
-  return {
-    *entries() {
-      yield* inside.entries()
-      yield* outside.entries()
-    },
-    set: (path, value) => pick(path).set(path, value),
-    delete: path => pick(path).delete(path),
-  }
-}
+// 1. Storing in two places: `routed` sends what is below a path to one overlay and the rest to another.
 
 // 2. Adding to what storing does: log every record written or dropped.
 function logged(overlay, log) {
@@ -37,7 +26,7 @@ const perTab = webStorage(sessionStorage, "extension-example")
 const shared = new Map() // in a browser: webStorage(localStorage, "extension-example")
 const fs = createVfs({
   files: { "/settings/size.json": "18" },
-  overlay: logged(routed("/session/", perTab, shared), line => console.log("  overlay:", line)),
+  overlay: logged(routed({ "/session": perTab }, shared), line => console.log("  overlay:", line)),
 })
 
 fs.write("/session/document.json", "{}")

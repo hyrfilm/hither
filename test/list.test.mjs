@@ -2,8 +2,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createVfs } from "hither"
 
-const file = name => ({ name, kind: "file" })
-const directory = name => ({ name, kind: "directory" })
+const file = (name, parent = "") => ({ name, kind: "file", path: `${parent}/${name}` })
+const directory = (name, parent = "") => ({ name, kind: "directory", path: `${parent}/${name}` })
 
 test("list returns the files and directories in a directory, sorted by name", () => {
   const fs = createVfs({ files: { "/a/x": "", "/a.txt": "", "/a-1": "", "/b": "" } })
@@ -12,7 +12,7 @@ test("list returns the files and directories in a directory, sorted by name", ()
 
 test("list shows only what is directly inside", () => {
   const fs = createVfs({ files: { "/a/b/c": "", "/a/d": "" } })
-  assert.deepEqual(fs.list("/a"), [directory("b"), file("d")])
+  assert.deepEqual(fs.list("/a"), [directory("b", "/a"), file("d", "/a")])
 })
 
 test("list defaults to the root", () => {
@@ -65,4 +65,10 @@ test("a removal of a file the bundle no longer ships hides nothing and holds no 
   assert.deepEqual(fs.list("/"), [])
   fs.write("/gone/x/y", "new")
   assert.equal(fs.read("/gone/x/y"), "new")
+})
+
+test("an entry's path reads the file it names, wherever the listing was asked from", () => {
+  const fs = createVfs({ files: { "/songs/live/one": "1", "/songs/two": "2" } })
+  const texts = directory => fs.list(directory).filter(entry => entry.kind === "file").map(entry => fs.read(entry.path))
+  assert.deepEqual([texts("/songs"), texts("/songs/live/"), texts("/songs/x/..")], [["2"], ["1"], ["2"]])
 })

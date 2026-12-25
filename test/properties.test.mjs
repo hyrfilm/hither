@@ -50,7 +50,7 @@ function listing(model, directory) {
     const [name, ...rest] = path.slice(prefix.length).split("/")
     kinds.set(name, rest.length ? "directory" : "file")
   }
-  return [...kinds].map(([name, kind]) => ({ name, kind })).sort((a, b) => (a.name < b.name ? -1 : 1))
+  return [...kinds].map(([name, kind]) => ({ name, kind, path: prefix + name })).sort((a, b) => (a.name < b.name ? -1 : 1))
 }
 
 test("any history of writes, removals, resets and reopens agrees with a flat model", () => {

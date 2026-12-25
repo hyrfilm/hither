@@ -1,4 +1,5 @@
 import { coded } from "./errors.js"
+import { parse } from "./path.js"
 
 // Where the user's layer is kept: one record per file path, holding the file's
 // text, or null for a bundled file the user removed. A Map is one already, and
@@ -39,5 +40,28 @@ function webStorage(storage: Storage, namespace: string): Overlay {
   }
 }
 
+// Keeps the file at each route's path, and everything below it, in that route's
+// overlay, and every other file in `rest`: the working document per tab, say, and
+// the rest for good. The longest matching route wins.
+function routed(routes: Readonly<Record<string, Overlay>>, rest: Overlay): Overlay {
+  const mounts = Object.entries(routes)
+    .map(([path, overlay]) => ({ path: parse(path).path, overlay }))
+    .sort((a, b) => b.path.length - a.path.length)
+  const holds = (mount: string, path: string) => path === mount || path.startsWith(mount + "/")
+  const pick = (path: string) => mounts.find(mount => holds(mount.path, path))?.overlay ?? rest
+  return {
+    *entries() {
+      for (const { overlay } of mounts) yield* overlay.entries()
+      yield* rest.entries()
+    },
+    set(path, value) {
+      pick(path).set(path, value)
+    },
+    delete(path) {
+      pick(path).delete(path)
+    },
+  }
+}
+
 export type { Overlay }
-export { webStorage }
+export { routed, webStorage }
