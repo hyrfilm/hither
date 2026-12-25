@@ -42,7 +42,8 @@ function webStorage(storage: Storage, namespace: string): Overlay {
 
 // Keeps the file at each route's path, and everything below it, in that route's
 // overlay, and every other file in `rest`: the working document per tab, say, and
-// the rest for good. The longest matching route wins.
+// the rest for good. The longest matching route wins. An overlay answers only for
+// the paths routed to it: a record it holds for any other path is left unread.
 function routed(routes: Readonly<Record<string, Overlay>>, rest: Overlay): Overlay {
   const mounts = Object.entries(routes)
     .map(([path, overlay]) => ({ path: parse(path).path, overlay }))
@@ -51,8 +52,9 @@ function routed(routes: Readonly<Record<string, Overlay>>, rest: Overlay): Overl
   const pick = (path: string) => mounts.find(mount => holds(mount.path, path))?.overlay ?? rest
   return {
     *entries() {
-      for (const { overlay } of mounts) yield* overlay.entries()
-      yield* rest.entries()
+      for (const overlay of new Set([...mounts.map(mount => mount.overlay), rest])) {
+        for (const entry of overlay.entries()) if (pick(entry[0]) === overlay) yield entry
+      }
     },
     set(path, value) {
       pick(path).set(path, value)

@@ -112,7 +112,7 @@ type Overlay = {
 - Leave `overlay` out and edits last as long as the handle.
 - Pass a `Map<string, string | null>` and keep hold of it to open the same edits again.
 - `webStorage(storage, namespace)` keeps them in `localStorage` or `sessionStorage`, one record per file under the key `hither/v1:"<namespace>":<path>`. A write stores that one file, however much else is kept.
-- `routed(routes, rest)` keeps them in more than one place. Each route is a path and an overlay: the file at that path, and everything below it, is kept there, and every other file in `rest`.
+- `routed(routes, rest)` keeps them in more than one place. Each route is a path and an overlay: the file at that path, and everything below it, is kept there, and every other file in `rest`. Adding a route later does not bring along what was saved for that path before: the old record is left unread, so copy it over once if it should be kept.
 
 ```ts
 // The working document lasts as long as the tab; everything else is kept for good.

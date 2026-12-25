@@ -159,6 +159,25 @@ test("routed opens again with every route's edits, and removes from where it sto
   assert.deepEqual([tab.size, rest.size], [0, 0])
 })
 
+test("a record saved before its path was routed elsewhere does not come back over newer work", () => {
+  const [tab, rest] = [new Map(), new Map()]
+  createVfs({ overlay: rest }).write("/document", "old")
+  const open = () => createVfs({ overlay: routed({ "/document": tab }, rest) })
+  open().write("/document", "new work")
+  assert.equal(open().read("/document"), "new work")
+  open().rm("/document")
+  assert.equal(open().read("/document"), undefined)
+})
+
+test("one overlay behind two routes gives each record once", () => {
+  const [shared, rest] = [new Map(), new Map()]
+  const overlay = routed({ "/a": shared, "/b": shared }, rest)
+  const fs = createVfs({ overlay })
+  fs.write("/a/x", "1")
+  fs.write("/b/y", "2")
+  assert.deepEqual([...overlay.entries()], [["/a/x", "1"], ["/b/y", "2"]])
+})
+
 test("the longest route wins where one lies inside another", () => {
   const [outer, inner, rest] = [new Map(), new Map(), new Map()]
   const fs = createVfs({ overlay: routed({ "/a": outer, "/a/b": inner }, rest) })
