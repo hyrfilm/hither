@@ -25,13 +25,13 @@ No runtime dependencies. ES modules with TypeScript declarations.
 
 ## Installing
 
-hither is not published yet. Install it from a checkout:
+hither is not published yet. Install it from GitHub:
 
 ```sh
-git clone https://github.com/hyrfilm/hither && cd hither
-npm ci && npm pack            # builds hither-0.1.0.tgz
-npm install ./hither-0.1.0.tgz   # in your own project
+npm install github:hyrfilm/hither
 ```
+
+npm builds it as it installs, so the install needs scripts enabled (no `--ignore-scripts`).
 
 ## What it is for
 

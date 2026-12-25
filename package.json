@@ -22,7 +22,7 @@
     "test:browser": "npm run build && node test/browser.mjs",
     "examples": "npm run build && node examples/run.mjs",
     "check": "npm test && npm run examples && npm run test:browser",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "devDependencies": {
     "fast-check": "4.11.1",
