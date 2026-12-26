@@ -1,0 +1,32 @@
+{
+  "name": "hither",
+  "description": "A small synchronous text filesystem for the browser: bundled files under a layer of the user's edits",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "examples"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --experimental-webstorage --test test/*.test.mjs",
+    "test:browser": "npm run build && node test/browser.mjs",
+    "examples": "npm run build && node examples/run.mjs",
+    "check": "npm test && npm run examples && npm run test:browser",
+    "prepare": "npm run build"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.1",
+    "playwright-core": "1.66.1",
+    "typescript": "5.9.3"
+  }
+}
