@@ -1,74 +1,86 @@
-import test from "node:test"
-import assert from "node:assert/strict"
+import { expect, test } from "vitest"
 import { createVfs } from "hither"
 
-const file = (name, parent = "") => ({ name, kind: "file", path: `${parent}/${name}` })
-const directory = (name, parent = "") => ({ name, kind: "directory", path: `${parent}/${name}` })
+test("list returns direct children sorted by name, with a full path for each", () => {
+  const fs = createVfs({ files: { "/b": "", "/a.txt": "", "/a/x": "", "/a-1": "" } })
 
-test("list returns the files and directories in a directory, sorted by name", () => {
-  const fs = createVfs({ files: { "/a/x": "", "/a.txt": "", "/a-1": "", "/b": "" } })
-  assert.deepEqual(fs.list("/"), [directory("a"), file("a-1"), file("a.txt"), file("b")])
-})
-
-test("list shows only what is directly inside", () => {
-  const fs = createVfs({ files: { "/a/b/c": "", "/a/d": "" } })
-  assert.deepEqual(fs.list("/a"), [directory("b", "/a"), file("d", "/a")])
+  expect(fs.list("/")).toEqual([
+    { name: "a", kind: "directory", path: "/a" },
+    { name: "a-1", kind: "file", path: "/a-1" },
+    { name: "a.txt", kind: "file", path: "/a.txt" },
+    { name: "b", kind: "file", path: "/b" },
+  ])
 })
 
 test("list defaults to the root", () => {
   const fs = createVfs({ files: { "/a": "" } })
-  assert.deepEqual(fs.list(), fs.list("/"))
+
+  expect(fs.list()).toEqual(fs.list("/"))
 })
 
 test("a trailing slash names the same directory", () => {
-  const fs = createVfs({ files: { "/a/b": "" } })
-  assert.deepEqual(fs.list("/a/"), fs.list("/a"))
+  const fs = createVfs({ files: { "/a/b/c": "", "/a/d": "" } })
+
+  expect(fs.list("/a/")).toEqual(fs.list("/a"))
+  expect(fs.list("/a")).toEqual([
+    { name: "b", kind: "directory", path: "/a/b" },
+    { name: "d", kind: "file", path: "/a/d" },
+  ])
 })
 
-test("a directory nobody has put a file in lists as empty", () => {
-  assert.deepEqual(createVfs().list("/songs"), [])
+test("a missing directory lists as empty", () => {
+  expect(createVfs().list("/songs")).toEqual([])
 })
 
-test("a bundled directory leaves the listing when its last file is removed", () => {
-  const fs = createVfs({ files: { "/a/only": "x" } })
-  fs.rm("/a/only")
-  assert.deepEqual([fs.list("/"), fs.list("/a")], [[], []])
+test("hiding the last bundled file also hides its directories", () => {
+  const fs = createVfs({ files: { "/a/b/only": "x" } })
+  fs.rm("/a/b/only")
+
+  expect(fs.list("/")).toEqual([])
+  expect(fs.list("/a")).toEqual([])
+  expect(fs.list("/a/b")).toEqual([])
 })
 
-test("a user's directory leaves the listing when its last file is removed", () => {
+test("a user-created directory disappears with its last file", () => {
   const fs = createVfs()
   fs.write("/a/only", "x")
   fs.rm("/a/only")
-  assert.deepEqual(fs.list("/"), [])
+
+  expect(fs.list("/")).toEqual([])
 })
 
-test("a removed bundled file lists as empty, not as a file", () => {
+test("listing a file fails while it is visible and returns an empty list once hidden", () => {
   const fs = createVfs({ files: { "/a": "x" } })
+
+  expect(() => fs.list("/a")).toThrow(expect.objectContaining({ code: "ENOTDIR" }))
   fs.rm("/a")
-  assert.deepEqual(fs.list("/a"), [])
+  expect(fs.list("/a")).toEqual([])
 })
 
-test("listing a file is refused", () => {
-  assert.throws(() => createVfs({ files: { "/a": "x" } }).list("/a"), { code: "ENOTDIR" })
-})
-
-test("a listing is the caller's own copy", () => {
+test("the caller can change a listing without affecting the filesystem", () => {
   const fs = createVfs({ files: { "/a": "" } })
-  fs.list().pop()
-  assert.equal(fs.list().length, 1)
+  const listing = fs.list()
+  listing[0].name = "b"
+  listing.pop()
+
+  expect(fs.list()).toEqual([{ name: "a", kind: "file", path: "/a" }])
 })
 
-test("a removal of a file the bundle no longer ships hides nothing and holds no place", () => {
+test("a removal marker stops reserving a path when the bundle drops the file", () => {
   const overlay = new Map()
   createVfs({ files: { "/gone/x": "old" }, overlay }).rm("/gone/x")
   const fs = createVfs({ overlay })
-  assert.deepEqual(fs.list("/"), [])
+
+  expect(fs.list("/")).toEqual([])
   fs.write("/gone/x/y", "new")
-  assert.equal(fs.read("/gone/x/y"), "new")
+  expect(fs.read("/gone/x/y")).toBe("new")
 })
 
-test("an entry's path reads the file it names, wherever the listing was asked from", () => {
+test("each entry's path can be passed directly to read or list", () => {
   const fs = createVfs({ files: { "/songs/live/one": "1", "/songs/two": "2" } })
-  const texts = directory => fs.list(directory).filter(entry => entry.kind === "file").map(entry => fs.read(entry.path))
-  assert.deepEqual([texts("/songs"), texts("/songs/live/"), texts("/songs/x/..")], [["2"], ["1"], ["2"]])
+  const [directory, file] = fs.list("/songs/x/..")
+  const [nestedFile] = fs.list(directory.path)
+
+  expect(fs.read(file.path)).toBe("2")
+  expect(fs.read(nestedFile.path)).toBe("1")
 })

@@ -1,11 +1,10 @@
 import { coded } from "./errors.js"
-import { parse } from "./path.js"
+import { ancestors, parse } from "./path.js"
 
-// Where the user's layer is kept: one record per file path, holding the file's
-// text, or null for a bundled file the user removed. A Map is one already, and
-// keeps the layer in memory. Wrap an overlay to log, cache, route or refuse.
+/** Synchronous edits keyed by canonical file path. Null hides a bundled file.
+ * A failed set or delete must throw without changing the record. */
 type Overlay = {
-  entries(): Iterable<readonly [string, string | null]>
+  entries(): Iterable<readonly [path: string, text: string | null]>
   set(path: string, value: string | null): void
   delete(path: string): void
 }
@@ -19,16 +18,18 @@ function decode(key: string, record: string) {
   throw coded(new Error(`Damaged record: ${key}`), "ECORRUPT")
 }
 
-// Keeps the layer in localStorage or sessionStorage, one key per file. A
-// namespace has one writer: a second open handle does not see the first one's edits.
+/** Keep edits in localStorage or sessionStorage. Give each namespace one writer. */
 function webStorage(storage: Storage, namespace: string): Overlay {
+  if (typeof namespace !== "string") throw coded(new TypeError("Expected a storage namespace"), "EINVAL")
   // Quoting the namespace keeps "a" apart from "a:b".
   const prefix = `hither/v1:${JSON.stringify(namespace)}:`
   return {
     *entries() {
       for (let index = 0; index < storage.length; index++) {
-        const key = storage.key(index)!
-        if (key.startsWith(prefix)) yield [key.slice(prefix.length), decode(key, storage.getItem(key)!)]
+        const key = storage.key(index)
+        if (!key?.startsWith(prefix)) continue
+        const record = storage.getItem(key)
+        if (record !== null) yield [key.slice(prefix.length), decode(key, record)]
       }
     },
     set(path, value) {
@@ -40,19 +41,27 @@ function webStorage(storage: Storage, namespace: string): Overlay {
   }
 }
 
-// Keeps the file at each route's path, and everything below it, in that route's
-// overlay, and every other file in `rest`: the working document per tab, say, and
-// the rest for good. The longest matching route wins. An overlay answers only for
-// the paths routed to it: a record it holds for any other path is left unread.
+/** Route each file to its nearest matching path or ancestor, falling back to rest. */
 function routed(routes: Readonly<Record<string, Overlay>>, rest: Overlay): Overlay {
-  const mounts = Object.entries(routes)
-    .map(([path, overlay]) => ({ path: parse(path).path, overlay }))
-    .sort((a, b) => b.path.length - a.path.length)
-  const holds = (mount: string, path: string) => path === mount || path.startsWith(mount + "/")
-  const pick = (path: string) => mounts.find(mount => holds(mount.path, path))?.overlay ?? rest
+  const mounts = new Map<string, Overlay>()
+  for (const [input, overlay] of Object.entries(routes)) {
+    const { path } = parse(input)
+    if (mounts.has(path)) throw coded(new RangeError(`Duplicate route: ${path}`), "EEXIST")
+    mounts.set(path, overlay)
+  }
+
+  function pick(path: string) {
+    for (const candidate of ancestors(path)) {
+      const overlay = mounts.get(candidate)
+      if (overlay) return overlay
+    }
+    return rest
+  }
+
   return {
     *entries() {
-      for (const overlay of new Set([...mounts.map(mount => mount.overlay), rest])) {
+      // Only the current owner contributes a record, even after a routing change.
+      for (const overlay of new Set([...mounts.values(), rest])) {
         for (const entry of overlay.entries()) if (pick(entry[0]) === overlay) yield entry
       }
     },

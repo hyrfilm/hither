@@ -1,125 +1,82 @@
-import test from "node:test"
-import assert from "node:assert/strict"
+import { expect, test } from "vitest"
 import { asStorage, createVfs, routed } from "hither"
 
 const files = { "/a": "bundled" }
 
-// A Map that holds a limited number of characters, as a storage area holds a limited number of bytes.
-class SmallMap extends Map {
-  room = Infinity
-  set(path, value) {
-    if (path.length + (value ?? "").length > this.room) throw new Error("full")
-    return super.set(path, value)
-  }
-}
-
-// An overlay that has stopped accepting changes, as storage does when access is denied.
-class LockedMap extends Map {
-  locked = false
-  set(path, value) {
-    if (this.locked) throw new Error("locked")
-    return super.set(path, value)
-  }
-  delete(path) {
-    if (this.locked) throw new Error("locked")
-    return super.delete(path)
-  }
-}
-
-test("edits are kept in the overlay the caller passes, so a second open finds them", () => {
-  const overlay = new Map()
-  createVfs({ files, overlay }).write("/a", "mine")
-  assert.equal(createVfs({ files, overlay }).read("/a"), "mine")
-})
-
-test("a removed bundled file stays removed on the next open", () => {
-  const overlay = new Map()
-  createVfs({ files, overlay }).rm("/a")
-  assert.equal(createVfs({ files, overlay }).read("/a"), undefined)
-})
-
-test("without an overlay, edits last as long as the handle", () => {
+test("each handle gets private memory by default", () => {
   createVfs({ files }).write("/a", "mine")
-  assert.equal(createVfs({ files }).read("/a"), "bundled")
+
+  expect(createVfs({ files }).read("/a")).toBe("bundled")
 })
 
-test("the overlay holds only what differs from the bundle", () => {
+test("a shared Map keeps new text, edits and removal markers across opens", () => {
+  const files = { "/a": "bundled", "/b": "bundled", "/unchanged": "bundled" }
   const overlay = new Map()
-  const fs = createVfs({ files: { "/a": "bundled", "/b": "bundled" }, overlay })
+  const fs = createVfs({ files, overlay })
+
   fs.write("/a", "mine")
   fs.rm("/b")
   fs.write("/c", "new")
-  assert.deepEqual([...overlay], [["/a", "mine"], ["/b", null], ["/c", "new"]])
+
+  expect([...overlay]).toEqual([["/a", "mine"], ["/b", null], ["/c", "new"]])
+  const reopened = createVfs({ files, overlay })
+  expect(reopened.read("/a")).toBe("mine")
+  expect(reopened.read("/b")).toBeUndefined()
+  expect(reopened.read("/c")).toBe("new")
+  expect(reopened.read("/unchanged")).toBe("bundled")
 })
 
-for (const [name, act] of [
-  ["write", fs => fs.write("/a", "too long to fit")],
-  ["new file", fs => fs.write("/new/file", "too long to fit")],
-]) {
-  test(`a ${name} the overlay has no room for changes nothing`, () => {
-    const overlay = new SmallMap()
-    const fs = createVfs({ files, overlay })
-    const heard = []
-    fs.watch("/", change => heard.push(change))
-    overlay.room = 4
-    assert.throws(() => act(fs), { message: "full" })
-    assert.deepEqual([fs.read("/a"), fs.list("/"), heard], ["bundled", [{ name: "a", kind: "file", path: "/a" }], []])
-  })
-}
-
-for (const [name, act] of [
-  ["removal", fs => fs.rm("/a")],
-  ["reset", fs => fs.reset("/mine")],
-]) {
-  test(`a ${name} the overlay refuses changes nothing`, () => {
-    const overlay = new LockedMap()
-    const fs = createVfs({ files, overlay })
-    fs.write("/mine", "kept")
-    const heard = []
-    fs.watch("/", change => heard.push(change))
-    overlay.locked = true
-    assert.throws(() => act(fs), { message: "locked" })
-    assert.deepEqual([fs.read("/a"), fs.read("/mine"), heard], ["bundled", "kept", []])
-  })
-}
-
-test("a write that failed can be made again once there is room", () => {
-  const overlay = new SmallMap()
-  const fs = createVfs({ files, overlay })
-  overlay.room = 4
-  assert.throws(() => fs.write("/a", "too long to fit"))
-  overlay.room = Infinity
-  assert.equal(fs.write("/a", "too long to fit"), true)
-})
-
-test("an edit outlives a newer bundle", () => {
+test("a newer bundle reaches untouched files and files restored to their default", () => {
   const overlay = new Map()
-  createVfs({ files: { "/a": "v1" }, overlay }).write("/a", "mine")
-  assert.equal(createVfs({ files: { "/a": "v2" }, overlay }).read("/a"), "mine")
-})
-
-test("a file the user set back to the bundled text follows a newer bundle", () => {
-  const overlay = new Map()
-  const fs = createVfs({ files: { "/a": "v1" }, overlay })
+  const fs = createVfs({ files: { "/a": "v1", "/b": "v1", "/c": "v1" }, overlay })
   fs.write("/a", "mine")
-  fs.write("/a", "v1")
-  assert.equal(createVfs({ files: { "/a": "v2" }, overlay }).read("/a"), "v2")
+  fs.write("/b", "mine")
+  fs.write("/b", "v1")
+
+  const next = createVfs({ files: { "/a": "v2", "/b": "v2", "/c": "v2" }, overlay })
+
+  expect(next.read("/a")).toBe("mine")
+  expect(next.read("/b")).toBe("v2")
+  expect(next.read("/c")).toBe("v2")
 })
 
-test("a saved file where a newer bundle has a directory stops the open and names the path", () => {
+test("a saved file that conflicts with a new bundled directory prevents opening until resolved", () => {
   const overlay = new Map()
   createVfs({ overlay }).write("/a", "mine")
-  assert.throws(() => createVfs({ files: { "/a/b": "bundled" }, overlay }), { code: "EISDIR", message: /\/a$/ })
-})
+  const open = () => createVfs({ files: { "/a/b": "bundled" }, overlay })
 
-test("removing the conflicting record from the overlay lets the filesystem open again", () => {
-  const overlay = new Map()
-  createVfs({ overlay }).write("/a", "mine")
+  expect(open).toThrow(expect.objectContaining({ code: "EISDIR", message: expect.stringContaining("/a") }))
+  expect(overlay.get("/a")).toBe("mine")
   overlay.delete("/a")
-  assert.equal(createVfs({ files: { "/a/b": "bundled" }, overlay }).read("/a/b"), "bundled")
+  expect(open().read("/a/b")).toBe("bundled")
 })
 
-test("wrapping the overlay lets a caller refuse a write before it is stored", () => {
+test.each([
+  ["/a", "/a/b"],
+  ["/a/b", "/a"],
+])("a removal marker for %s does not conflict with the new bundled file %s", (oldPath, newPath) => {
+  const overlay = new Map()
+  createVfs({ files: { [oldPath]: "old" }, overlay }).rm(oldPath)
+
+  const next = createVfs({ files: { [newPath]: "new" }, overlay })
+
+  expect(next.read(newPath)).toBe("new")
+  expect(overlay.get(oldPath)).toBeNull()
+})
+
+test.each([
+  ["//a", "old"],
+  ["/a/../b", "old"],
+  ["/a/", "old"],
+  ["/a", 123],
+])("opening rejects a damaged overlay record at %j with value %j", (path, value) => {
+  const overlay = new Map([[path, value]])
+
+  expect(() => createVfs({ overlay })).toThrow(expect.objectContaining({ code: "ECORRUPT" }))
+  expect(overlay.get(path)).toBe(value)
+})
+
+test("an overlay can reject invalid edits before they reach storage or readers", () => {
   const kept = new Map()
   const overlay = {
     entries: () => kept.entries(),
@@ -130,68 +87,183 @@ test("wrapping the overlay lets a caller refuse a write before it is stored", ()
     },
   }
   const fs = createVfs({ files: { "/settings/size.json": "18" }, overlay })
-  assert.throws(() => fs.write("/settings/size.json", "{"), SyntaxError)
-  assert.equal(fs.read("/settings/size.json"), "18")
+
+  expect(() => fs.write("/settings/size.json", "{")).toThrow(SyntaxError)
+  expect(kept.size).toBe(0)
+  expect(fs.read("/settings/size.json")).toBe("18")
 })
 
-test("routed keeps a route's file, and what is below a route's directory, apart from the rest", () => {
-  const [tab, drafts, rest] = [new Map(), new Map(), new Map()]
+// A real in-memory overlay with a switch for testing storage failures and retries.
+class LockableMap extends Map {
+  locked = false
+
+  set(path, value) {
+    if (this.locked) throw new Error("locked")
+    return super.set(path, value)
+  }
+
+  delete(path) {
+    if (this.locked) throw new Error("locked")
+    return super.delete(path)
+  }
+}
+
+test.each([
+  ["overwriting a bundled file", fs => fs.write("/a", "mine")],
+  ["hiding a bundled file", fs => fs.rm("/a")],
+  ["creating a file in a new directory", fs => fs.write("/new/file", "new")],
+  ["removing a user file", fs => fs.rm("/mine")],
+  ["resetting a user file", fs => fs.reset("/mine")],
+])("storage failure while %s keeps both views intact and allows retry", (_, edit) => {
+  const overlay = new LockableMap()
+  const fs = createVfs({ files, overlay })
+  fs.write("/mine", "kept")
+  const initial = fs.list()
+  const changes = []
+  fs.watch("/", change => changes.push(change))
+
+  overlay.locked = true
+  expect(() => edit(fs)).toThrow("locked")
+
+  for (const view of [fs, createVfs({ files, overlay })]) {
+    expect(view.read("/a")).toBe("bundled")
+    expect(view.read("/mine")).toBe("kept")
+    expect(view.list()).toEqual(initial)
+  }
+  expect(changes).toEqual([])
+
+  overlay.locked = false
+  expect(edit(fs)).toBe(true)
+  expect(changes).toHaveLength(1)
+  const [change] = changes
+  expect(fs.read(change.path)).toBe(change.after)
+  expect(createVfs({ files, overlay }).read(change.path)).toBe(change.after)
+})
+
+test("a directory reset stops at the first storage failure and keeps earlier changes", () => {
+  const overlay = new LockableMap()
+  const fs = createVfs({ overlay })
+  fs.write("/b", "second")
+  fs.write("/a", "first")
+  const removed = []
+  fs.watch("/", change => {
+    removed.push(change.path)
+    overlay.locked = true
+  })
+
+  expect(() => fs.reset("/")).toThrow("locked")
+
+  expect(removed).toEqual(["/a"])
+  for (const view of [fs, createVfs({ overlay })]) {
+    expect(view.read("/a")).toBeUndefined()
+    expect(view.read("/b")).toBe("second")
+  }
+
+  overlay.locked = false
+  expect(fs.reset("/")).toBe(true)
+  expect(removed).toEqual(["/a", "/b"])
+  expect(overlay.size).toBe(0)
+})
+
+test("routed matches a file or descendants, never a neighbour with the same prefix", () => {
+  const tab = new Map()
+  const drafts = new Map()
+  const rest = new Map()
   const fs = createVfs({ overlay: routed({ "/app/document.json": tab, "/drafts/": drafts }, rest) })
+
   fs.write("/app/document.json", "working copy")
-  fs.write("/app/document.json.bak", "a neighbour with the same start")
+  fs.write("/app/document.json.bak", "backup")
   fs.write("/drafts/one/notes", "draft")
   fs.write("/draftsman", "another neighbour")
-  assert.deepEqual([...tab.keys()], ["/app/document.json"])
-  assert.deepEqual([...drafts.keys()], ["/drafts/one/notes"])
-  assert.deepEqual([...rest.keys()], ["/app/document.json.bak", "/draftsman"])
+
+  expect([...tab.keys()]).toEqual(["/app/document.json"])
+  expect([...drafts.keys()]).toEqual(["/drafts/one/notes"])
+  expect([...rest.keys()]).toEqual(["/app/document.json.bak", "/draftsman"])
 })
 
-test("routed opens again with every route's edits, and removes from where it stored", () => {
-  const [tab, rest] = [new Map(), new Map()]
-  const overlay = () => routed({ "/document": tab }, rest)
-  const first = createVfs({ files, overlay: overlay() })
+test("routed opens each path from its own overlay and removes it there too", () => {
+  const tab = new Map()
+  const rest = new Map()
+  const open = () => createVfs({ files, overlay: routed({ "/document": tab }, rest) })
+  const first = open()
   first.write("/document", "working copy")
   first.write("/a", "mine")
-  const second = createVfs({ files, overlay: overlay() })
-  assert.deepEqual([second.read("/document"), second.read("/a")], ["working copy", "mine"])
+
+  const second = open()
+  expect(second.read("/document")).toBe("working copy")
+  expect(second.read("/a")).toBe("mine")
   second.rm("/document")
   second.reset("/a")
-  assert.deepEqual([tab.size, rest.size], [0, 0])
+  expect(tab.size).toBe(0)
+  expect(rest.size).toBe(0)
 })
 
-test("a record saved before its path was routed elsewhere does not come back over newer work", () => {
-  const [tab, rest] = [new Map(), new Map()]
+test("routing a path elsewhere leaves its old record untouched and out of view", () => {
+  const tab = new Map()
+  const rest = new Map()
   createVfs({ overlay: rest }).write("/document", "old")
   const open = () => createVfs({ overlay: routed({ "/document": tab }, rest) })
+
   open().write("/document", "new work")
-  assert.equal(open().read("/document"), "new work")
+  expect(open().read("/document")).toBe("new work")
   open().rm("/document")
-  assert.equal(open().read("/document"), undefined)
+  expect(open().read("/document")).toBeUndefined()
+  expect(rest.get("/document")).toBe("old")
 })
 
 test("one overlay behind two routes gives each record once", () => {
-  const [shared, rest] = [new Map(), new Map()]
-  const overlay = routed({ "/a": shared, "/b": shared }, rest)
+  const shared = new Map()
+  const overlay = routed({ "/a": shared, "/b": shared }, new Map())
   const fs = createVfs({ overlay })
   fs.write("/a/x", "1")
   fs.write("/b/y", "2")
-  assert.deepEqual([...overlay.entries()], [["/a/x", "1"], ["/b/y", "2"]])
+
+  expect([...overlay.entries()]).toEqual([["/a/x", "1"], ["/b/y", "2"]])
 })
 
-test("the longest route wins where one lies inside another", () => {
-  const [outer, inner, rest] = [new Map(), new Map(), new Map()]
-  const fs = createVfs({ overlay: routed({ "/a": outer, "/a/b": inner }, rest) })
-  fs.write("/a/x", "")
-  fs.write("/a/b/y", "")
-  assert.deepEqual([[...outer.keys()], [...inner.keys()], rest.size], [["/a/x"], ["/a/b/y"], 0])
+test("the longest matching route wins, including when one route is the root", () => {
+  const root = new Map()
+  const outer = new Map()
+  const inner = new Map()
+  const rest = new Map()
+  const routes = { "/": root, "/a": outer, "/a/b": inner }
+  const open = () => createVfs({ overlay: routed(routes, rest) })
+  const fs = open()
+
+  fs.write("/other/file", "root")
+  fs.write("/a/x", "outer")
+  fs.write("/a/b/y", "inner")
+
+  expect([...root.keys()]).toEqual(["/other/file"])
+  expect([...outer.keys()]).toEqual(["/a/x"])
+  expect([...inner.keys()]).toEqual(["/a/b/y"])
+  expect(rest.size).toBe(0)
+  const reopened = open()
+  expect(reopened.read("/other/file")).toBe("root")
+  reopened.reset("/")
+  expect(root.size).toBe(0)
+  expect(outer.size).toBe(0)
+  expect(inner.size).toBe(0)
 })
 
-test("asStorage reads, writes and removes files by path, with null for a file that is not there", () => {
+test("two routes cannot claim the same canonical path", () => {
+  const routes = { "/notes": new Map(), "/notes/./": new Map() }
+
+  expect(() => routed(routes, new Map())).toThrow(expect.objectContaining({ code: "EEXIST" }))
+})
+
+test("asStorage reads, writes and removes by path, with null for a missing file", () => {
   const fs = createVfs({ files })
   const storage = asStorage(fs)
-  assert.deepEqual([storage.getItem("/a"), storage.getItem("/store.json")], ["bundled", null])
+
+  expect(storage.getItem("/a")).toBe("bundled")
+  expect(storage.getItem("/store.json")).toBeNull()
+
   storage.setItem("/store.json", "{}")
-  assert.deepEqual([fs.read("/store.json"), storage.getItem("/store.json")], ["{}", "{}"])
+  expect(fs.read("/store.json")).toBe("{}")
+  expect(storage.getItem("/store.json")).toBe("{}")
+
   storage.removeItem("/store.json")
-  assert.deepEqual([fs.read("/store.json"), storage.getItem("/store.json")], [undefined, null])
+  expect(fs.read("/store.json")).toBeUndefined()
+  expect(storage.getItem("/store.json")).toBeNull()
 })

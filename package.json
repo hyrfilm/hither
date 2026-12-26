@@ -14,19 +14,23 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "examples"
+    "examples",
+    "skills/hither"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --experimental-webstorage --test test/*.test.mjs",
-    "test:browser": "npm run build && node test/browser.mjs",
+    "test": "npm run build && vitest run --project node",
+    "test:browser": "npm run build && vitest run --project browser",
+    "test:pack": "node test/pack.mjs",
     "examples": "npm run build && node examples/run.mjs",
-    "check": "npm test && npm run examples && npm run test:browser",
+    "check": "npm run build && vitest run && node examples/run.mjs && npm run test:pack",
     "prepare": "npm run build"
   },
   "devDependencies": {
+    "@vitest/browser-playwright": "5.1.2",
     "fast-check": "4.11.1",
-    "playwright-core": "1.66.1",
-    "typescript": "5.9.3"
+    "playwright": "1.66.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

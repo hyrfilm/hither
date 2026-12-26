@@ -23,4 +23,13 @@ function filePath(input: string) {
   return parsed
 }
 
-export { filePath, parse }
+// From the most specific path to root, shared by watchers and storage routes.
+function* ancestors(path: string) {
+  while (true) {
+    yield path
+    if (path === "/") return
+    path = path.slice(0, path.lastIndexOf("/")) || "/"
+  }
+}
+
+export { ancestors, filePath, parse }

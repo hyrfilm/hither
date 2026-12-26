@@ -4,7 +4,7 @@
 
 type Code = "EINVAL" | "EISDIR" | "ENOTDIR" | "EEXIST" | "ECORRUPT"
 
-function coded<Failure extends Error>(error: Failure, code: Code) {
+function coded(error: Error, code: Code) {
   return Object.assign(error, { code })
 }
 

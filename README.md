@@ -1,160 +1,161 @@
 # hither
 
-A small synchronous filesystem for text, for apps that run in the browser. The app ships a set of files; the user's edits sit in a layer on top and are kept in memory, `sessionStorage` or `localStorage`.
+Hither is a small, synchronous filesystem for text in a browser. Give it the files your app ships. People can edit those files, hide them, add their own, and restore the originals. The same six calls work in memory, per tab, or across visits.
 
-Saving a document, changing a setting, keeping a preference are then the same few calls: `read`, `write`, `list`, `rm`, `reset` and `watch`.
+```ts
+import { createVfs } from "hither"
+
+const fs = createVfs({ files: { "/notes/welcome.txt": "Hello" } })
+
+fs.read("/notes/welcome.txt")             // "Hello"
+fs.write("/notes/welcome.txt", "Hi")      // true
+fs.list("/notes")                         // [{ name: "welcome.txt", kind: "file", path: "/notes/welcome.txt" }]
+fs.rm("/notes/welcome.txt")               // true
+fs.read("/notes/welcome.txt")             // undefined
+fs.reset("/notes/welcome.txt")            // true
+fs.read("/notes/welcome.txt")             // "Hello"
+```
+
+## Install
+
+Hither ships ES modules and TypeScript declarations with no runtime dependencies. Until a registry release, install it from GitHub with npm scripts enabled so the package can build.
+
+```sh
+npm install git+https://github.com/hyrfilm/hither.git
+```
+
+Import from `"hither"`. The [public entry point](src/index.ts) exports `createVfs`, `webStorage`, `routed` and `asStorage`. TypeScript consumers can also import the types `Vfs`, `Change` and `Overlay`.
+
+## Keep edits between visits
+
+`files` maps absolute paths to their original text. Hither reads it once at open. The **overlay** stores only edits, including a marker for a hidden original. Omit both options to start empty in memory.
 
 ```ts
 import { createVfs, webStorage } from "hither"
 
 const fs = createVfs({
-  files: { "/settings/theme.json": '"light"' },    // ships with the app
-  overlay: webStorage(localStorage, "my-app"),     // where the user's edits are kept
+  files: { "/settings/theme": "light" },
+  overlay: webStorage(localStorage, "my-editor"),
 })
 
-const stop = fs.watch("/settings", change => console.log(change.path, change.after))
-
-fs.read("/settings/theme.json")             // '"light"'
-fs.write("/settings/theme.json", '"dark"')  // kept in localStorage; the watcher is called
-fs.list("/settings")                        // [{ name: "theme.json", kind: "file", path: "/settings/theme.json" }]
-fs.reset("/settings/theme.json")            // back to '"light"'
+const stop = fs.watch("/settings", ({ path, after }) => console.log(path, after))
+fs.write("/settings/theme", "dark") // saved for the next visit
 stop()
 ```
 
-No runtime dependencies. ES modules with TypeScript declarations.
-
-## Installing
-
-hither is not published yet. Install it from GitHub:
-
-```sh
-npm install github:hyrfilm/hither
-```
-
-npm builds it as it installs, so the install needs scripts enabled (no `--ignore-scripts`).
-
-## What it is for
-
-Each of these is a short example you can run with `node examples/<name>.mjs`, or all at once with `npm run examples`.
-
-| Use | Example |
+| Lifetime | What to pass as `overlay` |
 | --- | --- |
-| Keep an app's whole document, saved on every change | [`examples/store.mjs`](examples/store.mjs) |
-| Settings as a file: a bundled default, edited by the user, re-read by a watcher | [`examples/config.mjs`](examples/config.mjs) |
-| Content that ships with the app, with the user's own files beside it | [`examples/bundled.mjs`](examples/bundled.mjs) |
-| The user's preferences | [`examples/preferences.mjs`](examples/preferences.mjs) |
-| Extending it: another place to store, logging, refusing a write | [`examples/extension.mjs`](examples/extension.mjs) |
+| This handle | Omit the option |
+| Until you discard a shared in-memory collection | A `new Map<string, string \| null>()` that you keep and pass again |
+| This tab, including reloads | `webStorage(sessionStorage, "my-editor")` |
+| Across visits on this origin | `webStorage(localStorage, "my-editor")` |
 
-## The two layers
+Use one writer per overlay or storage namespace. Each handle reads a snapshot on open. Edits through another handle or tab do not refresh it or fire its watchers. Concurrent writers can lose changes or create conflicting paths.
 
-`files` is what the app ships: a record from path to text, read once when the filesystem opens. The **overlay** holds only what the user changed.
+## Read and edit
 
-| The user… | The overlay holds | `read` returns |
-| --- | --- | --- |
-| changes nothing | nothing | the bundled text |
-| writes a bundled file | the new text | the new text |
-| writes a new file | its text | its text |
-| removes a bundled file | a marker that hides it | `undefined` |
-| removes their own file | nothing | `undefined` |
-| writes the bundled text back | nothing | the bundled text |
-| resets a file or directory | nothing, there | the bundled text |
-
-Because only differences are kept, an app update reaches every file the user left alone, and a file reads as "changed by the user" exactly when its text differs from what was bundled.
-
-## The calls
-
-| Call | Does | Returns |
-| --- | --- | --- |
-| `read(path)` | Reads a file. | Its text, or `undefined` when there is no such file. |
-| `list(path = "/")` | Lists a directory. | `{ name, kind, path }[]`, `kind` being `"file"` or `"directory"` and `path` the entry's full path, sorted by name. `[]` when nothing is there. |
-| `write(path, text)` | Creates or replaces a file, creating directories as needed. | `false` when the file already had that text. |
-| `rm(path)` | Removes the user's file, or hides a bundled one. | `false` when there was no such file. |
-| `reset(path)` | Drops the user's edits to a file, or to every file in a directory. `reset("/")` drops them all. | `false` when there were none. |
-| `watch(path, listener)` | Calls `listener` after each change to the file at `path` or to anything below it. | A function that stops it. |
-
-Things worth knowing:
-
-- **Paths** are absolute and case-sensitive. `/a//b/./c/..` is `/a/b`. A path cannot climb above `/`, and a file's path cannot end in a slash.
-- **A name the user typed** can hold a slash. To keep it one file in one directory, encode it: `` `/songs/${encodeURIComponent(name)}` ``, and `decodeURIComponent(entry.name)` when listing. A name of `.` or `..` is then refused with `EINVAL`.
-- **Directories** are not made or removed. One exists while a file is somewhere inside it.
-- **A bundled file keeps its place** while removed: nothing can be written below its path, so `reset` can always bring it back.
-- **A no-op is free.** Writing the text a file already has, removing a missing file and resetting an untouched one store nothing and call no listener.
-- **A listener gets** a frozen `{ kind, path, before, after }`, where `kind` is `"write"`, `"rm"` or `"reset"`, and `before` and `after` are the text on each side (`undefined` for "no file"). A directory reset is one change per file, in path order.
-- **Listeners run** after the change is stored: the file's own first, then each directory above it up to `/`. A listener that writes is fine; its change is stored at once and announced after the current one. Once the stop function returns, the listener is not called again.
-- **A listener that throws** does not undo the write or stop the other listeners. Its error is thrown again from a microtask, so it surfaces as an uncaught error.
-
-## Errors
-
-Errors that hither raises carry a `code`:
-
-| `code` | When |
+| Call | Result |
 | --- | --- |
-| `EINVAL` | A malformed path, a file path ending in a slash, text that is not a string, a listener that is not a function. |
-| `EISDIR` | A file call on a directory. |
-| `ENOTDIR` | A path that runs through a file, or `list` on a file. |
-| `EEXIST` | Two bundled paths that name the same file. |
-| `ECORRUPT` | A stored record that hither did not write. The message names its key. |
+| `read(path)` | The file's text, including `""` for an empty file, or `undefined` for a missing or hidden file. |
+| `list(path = "/")` | Direct visible children in name order. Each has `name`, `kind` (`"file"` or `"directory"`) and absolute `path`. Empty or missing directories return `[]`. |
+| `write(path, text)` | Create or replace a file. Writing the original text back removes the override. |
+| `rm(path)` | Hide a bundled file, even if edited, or delete a user-created file. |
+| `reset(path)` | Discard edits at or below the path. Bundled files return and user-created files disappear. `reset("/")` covers the whole tree. |
+| `watch(path, listener)` | Follow changes at this path and below it. Returns a function that stops this subscription. |
 
-Errors from the storage underneath pass through untouched. The one worth handling is a full storage area, which the browser reports as a `DOMException` named `QuotaExceededError`. When storing fails, nothing has changed: the file reads as before and no listener is called, so the same call can be made again.
+`write`, `rm` and `reset` return `true` when they change the overlay. Writing identical visible text, removing a missing file or resetting an untouched path returns `false` and skips storage and notifications.
 
-## Where edits are kept
+### Paths
 
-The overlay is the one extension point:
+- Start at `/`. Paths are case-sensitive. Repeated slashes and `.` collapse. `..` moves up one segment and cannot escape root. Hither resolves `/a//b/./c/..` to `/a/b` before looking in the tree.
+- `read`, `write` and `rm` require a file path. Root and paths ending in `/`, `/.` or `/..` have directory syntax. `list`, `watch` and `reset` accept either spelling of a directory.
+- A directory is listed while it contains a visible file somewhere below it. Hiding a bundled file reserves its place and its ancestors so a later reset can restore it.
+- Names preserve whitespace and Unicode. Sorting uses JavaScript string order. For a user-supplied name containing `/`, encode the name as one segment with `encodeURIComponent` and reject empty names, `.` and `..`.
+
+### Watch changes
+
+Read once to get the initial value. A watcher receives a frozen `{ kind, path, before, after }` only when visible text changes. `kind` is `"write"`, `"rm"` or `"reset"`. `path` is the canonical file path. `before` and `after` use `undefined` for absence.
+
+Watchers run synchronously after storage succeeds, starting at the file and moving up to root, in registration order at each path. A watcher on `/notes` also sees `/notes/draft` and skips `/notes-old`. A listener can write again. That write is readable immediately and its notification waits until the current one finishes. Use `after` for the value at the time of the event.
+
+A new listener only receives future changes. Stopping a subscription also cancels calls already queued for it. Catch errors in your listeners. A thrown error surfaces in a microtask after the other listeners run and the edit remains committed.
+
+## Compose storage
+
+Use `routed(routes, rest)` when files need different lifetimes. The most specific matching path wins, including the path itself and its descendants. The fallback handles everything else.
 
 ```ts
-type Overlay = {
-  entries(): Iterable<readonly [path: string, text: string | null]>   // null hides a bundled file
-  set(path: string, text: string | null): void
-  delete(path: string): void
+import { asStorage, createVfs, routed, webStorage } from "hither"
+
+const fs = createVfs({
+  overlay: routed(
+    { "/draft": webStorage(sessionStorage, "editor") },
+    webStorage(localStorage, "editor"),
+  ),
+})
+
+const storage = asStorage(fs)
+storage.setItem("/draft", "working copy")   // this tab
+storage.setItem("/draft-copy", "saved")     // across visits
+storage.getItem("/missing")                 // null
+storage.removeItem("/draft")
+```
+
+`asStorage(fs)` supplies just `getItem`, `setItem` and `removeItem` for libraries that persist a string under a key. Use an absolute file path as that key.
+
+To use another synchronous store, pass an object with three functions. A Map already fits.
+
+```ts
+import type { Overlay } from "hither"
+
+const edits = new Map<string, string | null>()
+const overlay: Overlay = {
+  entries: () => edits.entries(),
+  set: (path, text) => edits.set(path, text),
+  delete: path => edits.delete(path),
 }
 ```
 
-- Leave `overlay` out and edits last as long as the handle.
-- Pass a `Map<string, string | null>` and keep hold of it to open the same edits again.
-- `webStorage(storage, namespace)` keeps them in `localStorage` or `sessionStorage`, one record per file under the key `hither/v1:"<namespace>":<path>`. A write stores that one file, however much else is kept.
-- `routed(routes, rest)` keeps them in more than one place. Each route is a path and an overlay: the file at that path, and everything below it, is kept there, and every other file in `rest`. Adding a route later does not bring along what was saved for that path before: the old record is left unread, so copy it over once if it should be kept.
+`entries()` supplies one record per canonical absolute file path on open. A string replaces the file and `null` hides a bundled file. `delete(path)` removes the edit, including any removal marker. Finish each operation synchronously or throw before changing the record. Returning a promise cannot defer a commit.
 
-```ts
-// The working document lasts as long as the tab; everything else is kept for good.
-overlay: routed({ "/app/document.json": webStorage(sessionStorage, "my-app") }, webStorage(localStorage, "my-app"))
-```
+The [extension example](examples/extension.mjs) gives a single file its own read/write functions and validates input before saving. File formats, validation and caching stay in the consumer. Hither stores strings exactly as supplied.
 
-Anything else is a wrapper around one of those: logging, or refusing a write before it is stored. And since the handle is a plain object of functions, changing what a call does is replacing that function. [`examples/extension.mjs`](examples/extension.mjs) does each in a few lines.
+## Failures and updates
 
-## Persisting a store
+A failed storage operation leaves that file unchanged and emits no event. Errors such as a browser's `QuotaExceededError` pass through unchanged. A directory reset selects edited paths once, then resets each in path order. It uses the current edit at each turn, skipping files that disappeared. A failure stops the reset and earlier changes stand.
 
-Libraries that persist a store ask for somewhere to keep it, in the shape of `getItem`, `setItem` and `removeItem`. `asStorage(fs)` is that shape, with a file path as the key, so the store is saved as a file like everything else:
+Hither's own errors have a `code` you can check without matching message text.
 
-```ts
-persist({ name: "/app/document.json", storage: asStorage(fs) })
-```
-
-## Limits
-
-- **Text only.** Parse and validate it yourself: hither does not know JSON from prose.
-- **Synchronous.** Everything is in memory once open. Storage that can only be reached asynchronously does not fit behind this interface.
-- **One writer per namespace.** A second open handle on the same storage, such as another tab, does not see the first one's edits, and the last one to save a file wins.
-- **One file at a time.** There is no way to save two files as one step.
-- **When the app's files change shape.** If a later version bundles a directory where the user had saved a file, or the other way round, opening throws and names the path. Remove that record from the overlay (`overlay.delete(path)`, or the storage key for `webStorage`) and open again.
-
-## What a save costs
-
-`examples/store.mjs` saves a document of 235,000 characters in full on every change, 200 times. In Chromium 159 with `sessionStorage`:
-
-| | Serializing (`JSON.stringify`) | Storing (`fs.write`) |
-| --- | ---: | ---: |
-| Nothing else stored | 1.6 ms | 0.05 ms |
-| Ten more documents stored beside it | 1.6 ms | 0.05 ms |
-
-Storing costs the size of the file being written and nothing more. `node examples/store.mjs` prints the same table for Node, and `npm run test:browser` for Chromium.
-
-## Development
-
-| Command | Does |
+| Code | Meaning |
 | --- | --- |
-| `npm test` | Builds, then runs the tests in Node. The Web Storage tests use Node's own `sessionStorage`. |
-| `npm run examples` | Runs every example in Node. |
-| `npm run test:browser` | Runs every example in Chromium. Set `CHROMIUM` to a browser's path if Playwright's is not installed. |
-| `npm run check` | All three. |
+| `EINVAL` | Invalid input, such as a relative path, backslash, ASCII control character, non-string content or missing namespace. |
+| `EISDIR` | A file operation targets a directory. |
+| `ENOTDIR` | A file blocks the path, or `list` targets a visible file. |
+| `EEXIST` | Two bundled keys or two routes normalize to the same path. |
+| `ECORRUPT` | A stored record has an invalid tag, key or value. |
 
-Node 22 or later.
+Web Storage holds one key per edited file, such as `hither/v1:"editor":/draft`. A record is `=` followed by text, or `-` for a removal. Keep this namespace exclusive to Hither.
+
+After an app update, saved edits still override new defaults. Reset clears an edit even if the new default matches it. Removal markers for files no longer bundled are ignored and left in storage. Changing a route leaves its old records in place. If a saved file now conflicts with a directory, open fails. Back up and migrate conflicting records before reopening.
+
+## Examples and development
+
+Start with [settings and validation](examples/config.mjs), [editable bundled content](examples/bundled.mjs), [preferences](examples/preferences.mjs) or [saving a whole document](examples/store.mjs). The document example times serialization and actual writes separately on your machine.
+
+Use Node 24 and npm. For browser tests set `CHROMIUM` to your installed Chromium executable, or use Playwright's installed Chromium.
+
+```sh
+npm ci
+npm run check
+```
+
+| Command | What it verifies |
+| --- | --- |
+| `npm run build` | TypeScript and declaration output |
+| `npm test` | Vitest in Node, including generated file histories |
+| `npm run test:browser` | Vitest Browser in Chromium with real localStorage, sessionStorage and the examples |
+| `npm run examples` | All examples in Node |
+| `npm run test:pack` | A separate TypeScript project installing and running the npm tarball |
+| `npm run check` | All of the above |
+
+For coding agents, the [Hither skill](skills/hither/SKILL.md) points to the public contract, examples and the relevant tests.

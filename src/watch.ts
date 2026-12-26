@@ -1,5 +1,5 @@
 import { coded } from "./errors.js"
-import { parse } from "./path.js"
+import { ancestors, parse } from "./path.js"
 
 type Change = Readonly<{
   kind: "write" | "rm" | "reset"
@@ -30,16 +30,14 @@ function subscriptions() {
   }
 
   function notify(change: Change) {
+    if (!byPath.size) return
     // The file's own watchers first, then each directory above it, up to the root.
     const subscribers: Subscription[] = []
-    let path = change.path
-    while (true) {
+    for (const path of ancestors(change.path)) {
       for (const subscription of byPath.get(path) ?? []) subscribers.push(subscription)
-      if (path === "/") break
-      path = path.slice(0, path.lastIndexOf("/")) || "/"
     }
 
-    // A write made by a listener is stored at once; its own notification waits its turn here.
+    // Nested writes are stored immediately. Only the outer call drains this queue.
     queue.push({ change: Object.freeze(change), subscribers })
     if (queue.length > 1) return
     for (const event of queue) {
