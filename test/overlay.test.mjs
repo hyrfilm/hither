@@ -198,6 +198,14 @@ test("routed opens each path from its own overlay and removes it there too", () 
   expect(rest.size).toBe(0)
 })
 
+test("a routed overlay rejects a noncanonical key before choosing its owner", () => {
+  const drafts = new Map([["//drafts/x", "saved"]])
+  const overlay = routed({ "/drafts": drafts }, new Map())
+
+  expect(() => createVfs({ overlay })).toThrow(expect.objectContaining({ code: "ECORRUPT" }))
+  expect(drafts.get("//drafts/x")).toBe("saved")
+})
+
 test("routing a path elsewhere leaves its old record untouched and out of view", () => {
   const tab = new Map()
   const rest = new Map()
@@ -266,4 +274,19 @@ test("asStorage reads, writes and removes by path, with null for a missing file"
   storage.removeItem("/store.json")
   expect(fs.read("/store.json")).toBeUndefined()
   expect(storage.getItem("/store.json")).toBeNull()
+})
+
+test("asStorage lets filesystem methods use this to reach their data", () => {
+  const fs = {
+    root: createVfs(),
+    read(path) { return this.root.read(path) },
+    write(path, text) { return this.root.write(path, text) },
+    rm(path) { return this.root.rm(path) },
+  }
+  const storage = asStorage(fs)
+
+  storage.setItem("/note", "hello")
+  expect(storage.getItem("/note")).toBe("hello")
+  storage.removeItem("/note")
+  expect(storage.getItem("/note")).toBeNull()
 })

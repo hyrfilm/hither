@@ -1,8 +1,9 @@
 import { coded } from "./errors.js"
-import { ancestors, parse } from "./path.js"
+import { ancestors, parse, storedFilePath } from "./path.js"
 
 /** Synchronous edits keyed by canonical file path. Null hides a bundled file.
- * A failed set or delete must throw without changing the record. */
+ * A failed set or delete must throw without changing the record.
+ * Use watch for follow-up writes. Overlay methods must not mutate the same VFS. */
 type Overlay = {
   entries(): Iterable<readonly [path: string, text: string | null]>
   set(path: string, value: string | null): void
@@ -62,7 +63,10 @@ function routed(routes: Readonly<Record<string, Overlay>>, rest: Overlay): Overl
     *entries() {
       // Only the current owner contributes a record, even after a routing change.
       for (const overlay of new Set([...mounts.values(), rest])) {
-        for (const entry of overlay.entries()) if (pick(entry[0]) === overlay) yield entry
+        for (const entry of overlay.entries()) {
+          const { path } = storedFilePath(entry[0])
+          if (pick(path) === overlay) yield entry
+        }
       }
     },
     set(path, value) {

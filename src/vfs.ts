@@ -1,5 +1,5 @@
 import { coded } from "./errors.js"
-import { filePath, parse } from "./path.js"
+import { filePath, parse, storedFilePath } from "./path.js"
 import type { Overlay } from "./storage.js"
 import { type Change, subscriptions } from "./watch.js"
 
@@ -101,14 +101,8 @@ function createVfs({
   }
 
   for (const [input, edit] of overlay.entries()) {
-    // A noncanonical key could be read under one name and reset under another.
-    let target
-    try {
-      target = filePath(input)
-    } catch {
-      throw coded(new Error(`Invalid overlay path: ${String(input)}`), "ECORRUPT")
-    }
-    if (target.path !== input || (edit !== null && typeof edit !== "string"))
+    const target = storedFilePath(input)
+    if (edit !== null && typeof edit !== "string")
       throw coded(new Error(`Invalid overlay record: ${input}`), "ECORRUPT")
 
     // A removal only applies to a bundled file. An update may have turned
@@ -199,14 +193,14 @@ function createVfs({
 type Vfs = ReturnType<typeof createVfs>
 
 /** The getItem, setItem and removeItem a store's persistence asks for, with a file path as the key. */
-function asStorage({ read, write, rm }: Pick<Vfs, "read" | "write" | "rm">) {
+function asStorage(fs: Pick<Vfs, "read" | "write" | "rm">) {
   return {
-    getItem: (path: string) => read(path) ?? null,
+    getItem: (path: string) => fs.read(path) ?? null,
     setItem(path: string, value: string) {
-      write(path, value)
+      fs.write(path, value)
     },
     removeItem(path: string) {
-      rm(path)
+      fs.rm(path)
     },
   }
 }

@@ -84,6 +84,8 @@ A new listener only receives future changes. Stopping a subscription also cancel
 
 Use `routed(routes, rest)` when files need different lifetimes. The most specific matching path wins, including the path itself and its descendants. The fallback handles everything else.
 
+**Pre-release change.** Earlier versions sent paths covered only by a `/` route to `rest`. The root route now owns those paths. To keep earlier edits, copy the records you need from `rest` to the root overlay before opening.
+
 ```ts
 import { asStorage, createVfs, routed, webStorage } from "hither"
 
@@ -118,6 +120,8 @@ const overlay: Overlay = {
 
 `entries()` supplies one record per canonical absolute file path on open. A string replaces the file and `null` hides a bundled file. `delete(path)` removes the edit, including any removal marker. Finish each operation synchronously or throw before changing the record. Returning a promise cannot defer a commit.
 
+Overlay methods must never call `write`, `rm` or `reset` on the same filesystem while reading or storing edits. Use `watch` for follow-up writes after a change commits.
+
 The [extension example](examples/extension.mjs) gives a single file its own read/write functions and validates input before saving. File formats, validation and caching stay in the consumer. Hither stores strings exactly as supplied.
 
 ## Failures and updates
@@ -136,7 +140,7 @@ Hither's own errors have a `code` you can check without matching message text.
 
 Web Storage holds one key per edited file, such as `hither/v1:"editor":/draft`. A record is `=` followed by text, or `-` for a removal. Keep this namespace exclusive to Hither.
 
-After an app update, saved edits still override new defaults. Reset clears an edit even if the new default matches it. Removal markers for files no longer bundled are ignored and left in storage. Changing a route leaves its old records in place. If a saved file now conflicts with a directory, open fails. Back up and migrate conflicting records before reopening.
+After an app update, saved edits still override new defaults. Reset clears an edit even if the new default matches it. Removal markers for files no longer bundled are ignored and left in storage. `routed` checks each stored key before choosing its owner. Valid records left behind by a route change stay in storage and are ignored. If a saved file now conflicts with a directory, open fails. Back up and migrate conflicting records before reopening.
 
 ## Examples and development
 
