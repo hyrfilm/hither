@@ -2,7 +2,7 @@
 
 A small synchronous filesystem for text, for apps that run in the browser. The app ships a set of files; the user's edits sit in a layer on top and are kept in memory, `sessionStorage` or `localStorage`.
 
-Saving a document, changing a setting, editing a bundled recipe and keeping a preference are then the same few calls: `read`, `write`, `list`, `rm`, `reset` and `watch`.
+Saving a document, changing a setting, keeping a preference are then the same few calls: `read`, `write`, `list`, `rm`, `reset` and `watch`.
 
 ```ts
 import { createVfs, webStorage } from "hither"
