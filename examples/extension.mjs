@@ -1,53 +1,75 @@
-// Extending hither by wrapping, without changing the library.
-// Run: node examples/extension.mjs
+// Compose storage and validation around the public API.
+// Run with node --experimental-webstorage examples/extension.mjs
 import { createVfs, routed, webStorage } from "hither"
 
-// An overlay is three functions over file paths. A Map is one; so is anything that wraps one.
+// Suppose an existing resource stores just one value. Its synchronous read and
+// write functions must distinguish text, null (hidden) and undefined (no edit).
+let saved
+const resource = {
+  read: () => saved,
+  write(value) { saved = value },
+}
 
-// 1. Storing in two places: `routed` sends what is below a path to one overlay and the rest to another.
+function mountFile(path, resource, rest) {
+  function set(key, value) {
+    // A route includes descendants. This resource only handles its own file.
+    if (key !== path) throw new Error(`Expected the single file ${path}`)
+    resource.write(value)
+  }
+  const overlay = {
+    *entries() {
+      const value = resource.read()
+      if (value !== undefined) yield [path, value]
+    },
+    set,
+    delete: key => set(key, undefined),
+  }
+  return routed({ [path]: overlay }, rest)
+}
 
-// 2. Adding to what storing does: log every record written or dropped.
-function logged(overlay, log) {
+// Log successful changes wherever they are stored.
+function logged(overlay) {
   return {
     entries: () => overlay.entries(),
-    set(path, value) {
-      log(value === null ? `hide ${path}` : `store ${path} (${value.length} characters)`)
-      overlay.set(path, value)
+    set(path, text) {
+      overlay.set(path, text)
+      console.log(text === null ? "Hidden" : "Stored", path)
     },
     delete(path) {
-      log(`drop ${path}`)
       overlay.delete(path)
+      console.log("Dropped edit", path)
     },
   }
 }
 
-sessionStorage.clear()
-const perTab = webStorage(sessionStorage, "extension-example")
-const shared = new Map() // in a browser: webStorage(localStorage, "extension-example")
-const fs = createVfs({
-  files: { "/settings/size.json": "18" },
-  overlay: logged(routed({ "/session": perTab }, shared), line => console.log("  overlay:", line)),
-})
+const draft = "/draft.json"
+const perTab = webStorage(sessionStorage, "hither-example-extension")
+const overlay = mountFile(draft, resource, perTab)
+const fs = createVfs({ files: { [draft]: "{}" }, overlay: logged(overlay) })
 
-fs.write("/session/document.json", "{}")
-fs.write("/documents/song.json", "[]")
-fs.rm("/settings/size.json")
-fs.reset("/settings/size.json")
-console.log("kept per tab:", sessionStorage.length, "record | kept in the shared store:", [...shared.keys()])
-
-// 3. Changing what an operation does: the handle is a plain object, so replace the function.
-//    Here a write to a .json file must be JSON, and is refused before anything is stored.
+// This consumer only writes JSON. Validate before asking the filesystem to save.
 const checked = {
   ...fs,
   write(path, text) {
-    if (path.endsWith(".json")) JSON.parse(text)
+    JSON.parse(text)
     return fs.write(path, text)
   },
 }
+
+checked.write("/settings.json", '{"size":18}')
+checked.write(draft, '{"title":"First draft"}')
+console.log("In the resource", resource.read())
+console.log("In the tab", [...perTab.entries()])
+
 try {
-  checked.write("/settings/size.json", "{ not json")
+  checked.write(draft, "{")
 } catch (error) {
-  console.log("refused:", error.name, "| the file still reads", fs.read("/settings/size.json"))
+  if (!(error instanceof SyntaxError)) throw error
+  console.log("Invalid JSON refused. The draft still reads", fs.read(draft))
 }
-console.log("a valid write goes through:", checked.write("/settings/size.json", "24"))
-sessionStorage.clear()
+
+fs.rm(draft)
+console.log("After removal", resource.read()) // null
+fs.reset(draft)
+console.log("After reset", resource.read(), fs.read(draft)) // undefined, "{}"
+fs.reset("/settings.json")

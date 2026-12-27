@@ -1,32 +1,31 @@
-// Use 3: content that ships with the app, with the user's own files beside it.
-// Run: node examples/bundled.mjs
+// Ship a set of templates. Let a user edit, hide or add to them.
+// Run with node examples/bundled.mjs
 import { createVfs } from "hither"
 
-// In a bundler this record comes from the files themselves, for example Vite's
-// import.meta.glob("./recipes/*.txt", { eager: true, query: "?raw", import: "default" }).
-const bundled = {
-  "/recipes/arpeggio.txt": "up, up, down",
-  "/recipes/shuffle.txt": "swap neighbours",
-  "/recipes/thin-out.txt": "drop every third",
+const templates = {
+  "/templates/letter.txt": "Dear reader,",
+  "/templates/note.txt": "Remember to",
 }
-const fs = createVfs({ files: bundled })
-const names = () => fs.list("/recipes").map(entry => entry.name).join(", ")
-// A file is the user's own, or changed by the user, when it differs from what was bundled.
-const changed = path => fs.read(path) !== bundled[path]
+const fs = createVfs({ files: templates })
 
-console.log("bundled:           ", names())
+function showTemplates() {
+  for (const { name, path } of fs.list("/templates")) {
+    const text = fs.read(path)
+    const source = text === templates[path] ? "bundled" : "custom"
+    console.log(name, source, text)
+  }
+}
 
-fs.write("/recipes/my-own.txt", "something new")
-console.log("with a user's file:", names())
+fs.write("/templates/letter.txt", "Hello,")
+fs.write("/templates/invitation.txt", "Please join us")
+showTemplates()
 
-fs.write("/recipes/shuffle.txt", "swap every pair")
-console.log("shuffle changed by the user?", changed("/recipes/shuffle.txt"), "| arpeggio?", changed("/recipes/arpeggio.txt"))
+fs.rm("/templates/note.txt")
+console.log("After removal", fs.read("/templates/note.txt")) // undefined
 
-fs.rm("/recipes/thin-out.txt")
-console.log("a bundled one removed:", names())
+fs.reset("/templates/note.txt")
+console.log("After reset", fs.read("/templates/note.txt")) // "Remember to"
 
-fs.reset("/recipes/thin-out.txt")
-console.log("and brought back:  ", names())
-
-fs.reset("/recipes")
-console.log("everything reset:  ", names(), "| shuffle reads:", fs.read("/recipes/shuffle.txt"))
+// Resetting the entire directory also drops the user's invitation.
+fs.reset("/templates")
+showTemplates()

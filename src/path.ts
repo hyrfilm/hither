@@ -23,4 +23,25 @@ function filePath(input: string) {
   return parsed
 }
 
-export { filePath, parse }
+// Stored keys must already be canonical. An alias could be read under one
+// key and reset under another, or disappear during route selection.
+function storedFilePath(key: string) {
+  try {
+    const target = filePath(key)
+    if (target.path === key) return target
+  } catch {
+    // Invalid paths and aliases both indicate a damaged record on open.
+  }
+  throw coded(new Error(`Invalid overlay path: ${String(key)}`), "ECORRUPT")
+}
+
+// From the most specific path to root, shared by watchers and storage routes.
+function* ancestors(path: string) {
+  while (true) {
+    yield path
+    if (path === "/") return
+    path = path.slice(0, path.lastIndexOf("/")) || "/"
+  }
+}
+
+export { ancestors, filePath, parse, storedFilePath }

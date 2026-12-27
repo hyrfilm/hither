@@ -1,29 +1,28 @@
-// Use 4: the user's preferences. Defaults ship with the app; what the user changes is kept.
-// Run: node examples/preferences.mjs
+// Keep a preference across opens. Use localStorage instead to keep it across visits.
+// Run with node --experimental-webstorage examples/preferences.mjs
 import { createVfs, webStorage } from "hither"
 
-const PATH = "/preferences.json"
-const DEFAULTS = { theme: "light", showHelp: true }
-// localStorage keeps preferences across visits; sessionStorage is used here so the example leaves nothing behind.
-sessionStorage.clear()
-const open = () => createVfs({ files: { [PATH]: JSON.stringify(DEFAULTS) }, overlay: webStorage(sessionStorage, "preferences-example") })
+const path = "/preferences.json"
+const files = { [path]: JSON.stringify({ theme: "light", showHelp: true }) }
+const overlay = webStorage(sessionStorage, "hither-example-preferences")
+const open = () => createVfs({ files, overlay })
+const preferences = fs => JSON.parse(fs.read(path))
 
-const fs = open()
-const preferences = vfs => JSON.parse(vfs.read(PATH))
-const update = change => fs.write(PATH, JSON.stringify({ ...preferences(fs), ...change }))
+function update(fs, change) {
+  const next = { ...preferences(fs), ...change }
+  fs.write(path, JSON.stringify(next))
+}
 
-// Whoever shows a preference follows the file.
-fs.watch(PATH, change => console.log("  now:", change.after))
+const first = open()
+first.reset(path) // Start each run at the default without clearing unrelated storage.
+console.log("Defaults", preferences(first))
+update(first, { theme: "dark" })
 
-console.log("defaults:", preferences(fs))
-update({ theme: "dark" })
-console.log("at the next visit:", preferences(open()))
+const next = open()
+console.log("On reopening", preferences(next))
+update(next, { theme: "light" })
+console.log("Edits after writing the defaults back", [...overlay.entries()]) // []
 
-// Setting everything back to the defaults leaves nothing stored.
-update({ theme: "light" })
-console.log("records kept after returning to the defaults:", sessionStorage.length)
-
-update({ showHelp: false })
-fs.reset(PATH)
-console.log("after reset:", preferences(fs))
-sessionStorage.clear()
+update(next, { showHelp: false })
+next.reset(path)
+console.log("After reset", preferences(next))
