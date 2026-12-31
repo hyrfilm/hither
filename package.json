@@ -21,6 +21,7 @@
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && vitest run --project node",
     "test:browser": "npm run build && vitest run --project browser",
+    "coverage": "npm run build -- --inlineSourceMap && vitest run --coverage",
     "test:pack": "node test/pack.mjs",
     "examples": "npm run build && node examples/run.mjs",
     "check": "npm run build && vitest run && node examples/run.mjs && npm run test:pack",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@vitest/browser-playwright": "5.1.2",
+    "@vitest/coverage-v8": "5.1.2",
     "fast-check": "4.11.1",
     "playwright": "1.66.1",
     "typescript": "5.9.3",

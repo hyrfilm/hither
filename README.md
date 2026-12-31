@@ -151,4 +151,6 @@ npm run check
 
 `npm run check` builds the package, runs Vitest in Node and Chromium, executes the examples and tests a packed install in a separate TypeScript project. For individual checks use `npm run build`, `npm test`, `npm run test:browser`, `npm run examples` or `npm run test:pack`.
 
+`npm run coverage` runs the Node and Chromium suites together. Open `coverage/lcov-report/index.html` locally. CI sends `coverage/lcov.info` to Codecov only for public repositories. Protected branches may require a [`CODECOV_TOKEN` secret](https://docs.codecov.com/docs/codecov-tokens). The upload is nonblocking, so check its step separately from the tests.
+
 [Hither agent skill](skills/hither/SKILL.md)

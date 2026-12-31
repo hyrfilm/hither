@@ -3,6 +3,11 @@ import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   test: {
+    coverage: {
+      // Tests import the built package. Inline source maps report its original TypeScript.
+      include: ["dist/**/*.js"],
+      reporter: ["text", "lcov"],
+    },
     projects: [
       {
         test: {
