@@ -3,7 +3,7 @@
   "description": "A small synchronous text filesystem for the browser: bundled files under a layer of the user's edits",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": {
